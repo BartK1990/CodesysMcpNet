@@ -10,8 +10,7 @@ public sealed class PouUpdateRequest
     public string PouName { get; set; } = string.Empty;
 
     /// <summary>New implementation (body) text of the POU.</summary>
-    [Required]
-    public string NewCode { get; set; } = string.Empty;
+    public string? NewCode { get; set; }
 
     /// <summary>Optional replacement for the declaration part (VAR blocks). Left untouched when null.</summary>
     public string? NewDeclaration { get; set; }

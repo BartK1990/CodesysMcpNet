@@ -33,7 +33,8 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | GET  | `/tasks`         | – |
 | POST | `/tasks/system-events` | `{ event, function?, active?, remove?, createFunction?, parentPath?, application? }` |
 | GET  | `/recipes`       | `definition?`, `application?`, `filter?`, `recipe?`, `offset?`, `maxVariables?` (default 500, max 5000) |
-| POST | `/pou/update`    | `{ pouName, newCode, newDeclaration? }` |
+| POST | `/pou/update`    | `{ pouName, newCode?, newDeclaration? }` (at least one replacement) |
+| POST | `/object/delete` | `{ path }` (exact code object path; deletes children too) |
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
@@ -51,7 +52,8 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | GET  | `/health`        | – liveness, includes `version` |
 | GET  | `/version`       | – `{ "version": "1.0.0" }` |
 
-`type` accepts `PRG`, `FB`, `FUN`; `language` accepts `ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC`.
+`type` accepts `PRG`, `FB`, `FUN`, `ITF` (`INTERFACE`); `language` accepts `ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC` for implemented POUs.
+See [Editing code objects](/CodesysMcpNet/guides/code-objects/) for interface and deletion examples.
 
 ## Status codes
 

@@ -8,7 +8,7 @@ public sealed class PouCreateRequest
     [Required(AllowEmptyStrings = false)]
     public string Name { get; set; } = string.Empty;
 
-    /// <summary>PRG | FB | FUN (aliases: Program, FunctionBlock, Function).</summary>
+    /// <summary>PRG | FB | FUN | ITF (aliases: Program, FunctionBlock, Function, Interface).</summary>
     [Required(AllowEmptyStrings = false)]
     public string Type { get; set; } = "PRG";
 

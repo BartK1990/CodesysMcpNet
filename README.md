@@ -121,7 +121,8 @@ Every operation below acts on the default project configured on the
 | GET  | `/tasks`         | – (kind, priority, interval, event trigger, watchdog and called POUs per task; `duplicatePous` flags POUs a task calls twice; `systemEvents` and `availableSystemEvents` per task configuration) |
 | POST | `/tasks/system-events` | `{ event, function?, active?, remove?, createFunction? (default true), parentPath?, application? }` |
 | GET  | `/recipes`       | `definition?`, `application?`, `filter?`, `recipe?`, `offset?`, `maxVariables?` (default 500, max 5000) — Recipe Managers, or one definition's variables and values (see [Recipe Manager](#recipe-manager)) |
-| POST | `/pou/update`    | `{ pouName, newCode, newDeclaration? }` |
+| POST | `/pou/update`    | `{ pouName, newCode?, newDeclaration? }` (supply at least one replacement) |
+| POST | `/object/delete` | `{ path }` — delete a code object and its children, then save |
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
@@ -144,11 +145,15 @@ protected and its password is missing (`code: password_required`) or wrong
 ProblemDetails body carries `script`, `exitCode`, `pythonTraceback` and `stderr`), `499`
 client disconnected mid-run.
 
-`type` accepts `PRG` / `FB` / `FUN`; `language` accepts `ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC`.
+`type` accepts `PRG` / `FB` / `FUN` / `ITF` (`INTERFACE`). Interfaces have no implementation.
+For an FB, include `IMPLEMENTS I_Name` in its full `declaration` or `newDeclaration`.
+`language` accepts `ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC` for implemented POUs.
+To delete a POU, interface, member, GVL, DUT or enum, use its exact project-relative path
+from `structure` (append `.Member` for a member). References are not updated.
 
 ## MCP tools
 
-The same sixteen operations are exposed as MCP tools at `POST /mcp` (Streamable HTTP
+The following operations are exposed as MCP tools at `POST /mcp` (Streamable HTTP
 transport), registered in [Program.cs](McpServer/Program.cs) via
 `AddMcpServer().WithHttpTransport().WithTools<CodesysTools>()` and implemented in
 [Mcp/CodesysTools.cs](McpServer/Mcp/CodesysTools.cs). Tool names and inputs mirror the
@@ -169,6 +174,7 @@ REST routes:
 | `recipe_update` | `POST /recipes/update` |
 | `pou_update` | `POST /pou/update` |
 | `pou_create` | `POST /pou/create` |
+| `object_delete` | `POST /object/delete` |
 | `gvl_create` | `POST /gvl/create` |
 | `dut_create` | `POST /dut/create` |
 | `enum_create` | `POST /enum/create` |

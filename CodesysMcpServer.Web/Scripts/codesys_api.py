@@ -2160,10 +2160,34 @@ class Project(object):
         manager.Definitions.append(definition)
         return definition
 
+    def DeleteObject(self, path):
+        matches = []
+
+        def consider(item):
+            if item.Path == path:
+                matches.append(item)
+            elif isinstance(item, Pou) and path.startswith(item.Path + u"."):
+                for member in item.MemberObjects():
+                    if member.Type in _MEMBER_KINDS.values():
+                        consider(member)
+
+        for collection in (self.Pous, self.GVLs, self.DUTs, self.Enums):
+            for item in collection:
+                consider(item)
+        if len(matches) != 1:
+            raise LookupError("Expected exactly one deletable code object at '" + path + "'.")
+        matches[0].Object.remove()
+        self._invalidate()
+
     # -- creation --------------------------------------------------------
     def CreatePou(self, name, pou_type="PRG", language="ST", return_type=None, parent_path=None):
         parent = self.ResolveParent(parent_path)
         self._assert_unique(name)
+
+        if _normalize_pou_type(pou_type) == "ITF":
+            created = parent.create_interface(name)
+            self._invalidate()
+            return Pou(created, self._path_of(parent_path, name))
 
         kwargs = {"name": name, "type": _pou_type(pou_type)}
 
@@ -2733,6 +2757,7 @@ def _task_trigger(kind, interval_ms, interval, unit, event, external_event):
 # ===========================================================================
 
 _POU_TYPE_ALIASES = {
+    "ITF": "ITF", "INTERFACE": "ITF",
     "PRG": "PRG", "PROGRAM": "PRG",
     "FB": "FB", "FUNCTIONBLOCK": "FB", "FUNCTION_BLOCK": "FB",
     "FUN": "FUN", "FC": "FUN", "FUNCTION": "FUN",
@@ -2775,7 +2800,7 @@ _DUT_TYPE_MEMBERS = {
 def _normalize_pou_type(value):
     key = re.sub(r"\s+", u"", (value or u"PRG")).upper()
     if key not in _POU_TYPE_ALIASES:
-        raise ValueError("Unsupported POU type '" + str(value) + "'. Use PRG, FB or FUN.")
+        raise ValueError("Unsupported POU type '" + str(value) + "'. Use PRG, FB, FUN or ITF.")
     return _POU_TYPE_ALIASES[key]
 
 

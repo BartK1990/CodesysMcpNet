@@ -388,14 +388,20 @@ app.MapPost("/pou/update", (PouUpdateRequest request, string? project, Cancellat
         RunAsync(ct2 => ops.UpdatePouAsync(request, project, ct2), ct))
     .WithName("UpdatePou")
     .WithTags("Update")
-    .WithSummary("Replace a POU's implementation (and optionally its declaration).");
+    .WithSummary("Replace a POU's implementation, declaration, or both.");
 
 // 4. Create new objects ------------------------------------------------------
 app.MapPost("/pou/create", (PouCreateRequest request, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.CreatePouAsync(request, project, ct2), ct))
     .WithName("CreatePou")
     .WithTags("Create")
-    .WithSummary("Create a new POU (PRG, FB or FUN).");
+    .WithSummary("Create a POU (PRG, FB, FUN) or interface (ITF).");
+
+app.MapPost("/object/delete", (ObjectDeleteRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.DeleteObjectAsync(request, project, ct2), ct))
+    .WithName("DeleteObject")
+    .WithTags("Delete")
+    .WithSummary("Delete a code object and its children by exact project-relative path, then save.");
 
 app.MapPost("/gvl/create", (GvlCreateRequest request, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.CreateGvlAsync(request, project, ct2), ct))

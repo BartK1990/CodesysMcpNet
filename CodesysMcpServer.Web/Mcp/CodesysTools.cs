@@ -132,7 +132,7 @@ public sealed class CodesysTools
         Run(() => _ops.GetEnumContentAsync(name, project, library, ct));
 
     [McpServerTool(Name = "pou_update")]
-    [Description("Replace a POU's implementation (and optionally its declaration).")]
+    [Description("Replace a POU's implementation (newCode), declaration (newDeclaration), or both. Omitted parts are preserved.")]
     public Task<JsonElement> PouUpdateAsync(
         PouUpdateRequest request,
         [Description(ProjectDescription)] string? project = null,
@@ -148,12 +148,20 @@ public sealed class CodesysTools
         Run(() => _ops.UpdateSystemEventAsync(request, project, ct));
 
     [McpServerTool(Name = "pou_create")]
-    [Description("Create a new POU (PRG, FB or FUN).")]
+    [Description("Create a POU (PRG, FB, FUN) or interface (ITF or INTERFACE). Interfaces have no implementation. To implement an existing interface, include IMPLEMENTS in the full FB declaration.")]
     public Task<JsonElement> PouCreateAsync(
         PouCreateRequest request,
         [Description(ProjectDescription)] string? project = null,
         CancellationToken ct = default) =>
         Run(() => _ops.CreatePouAsync(request, project, ct));
+
+    [McpServerTool(Name = "object_delete", Destructive = true)]
+    [Description("Delete a POU, interface, POU member, GVL, DUT or enum including its children, then save. Supply the exact project-relative path from structure, appending .Member for members. References are not removed.")]
+    public Task<JsonElement> DeleteObjectAsync(
+        ObjectDeleteRequest request,
+        [Description(ProjectDescription)] string? project = null,
+        CancellationToken ct = default) =>
+        Run(() => _ops.DeleteObjectAsync(request, project, ct));
 
     [McpServerTool(Name = "gvl_create")]
     [Description("Create a new global variable list, optionally with initial variables.")]
