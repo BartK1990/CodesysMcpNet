@@ -37,8 +37,9 @@ Python traceback).
 
 | Tool | Inputs | Effect |
 |---|---|---|
-| `pou_update` | `pouName`, `newCode`, `newDeclaration?` | Replaces a POU's implementation (and optionally its declaration). |
-| `pou_create` | `name`, `type` (`PRG`/`FB`/`FUN`), `language` (`ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC`), `returnType?`, `parentPath?`, `declaration?`, `implementation?` | Creates a POU. |
+| `pou_update` | `pouName`, `newCode?`, `newDeclaration?` | Supply at least one replacement. Omitted parts are preserved. |
+| `pou_create` | `name`, `type` (`PRG`/`FB`/`FUN`/`ITF`), `language?`, `returnType?`, `parentPath?`, `declaration?`, `implementation?` | Creates a POU or interface (`ITF` or `INTERFACE`). To implement an interface, include `IMPLEMENTS` in the FB declaration. |
+| `object_delete` | `path` | Deletes a POU, interface, member, GVL, DUT or enum including children and saves. Requires the exact project-relative path; references remain. |
 | `gvl_create` | `name`, `parentPath?`, `variables?` | Creates a global variable list. |
 | `dut_create` | `name`, `fields`, `baseType?`, `parentPath?` | Creates a STRUCT. |
 | `enum_create` | `name`, `values` (e.g. `["Idle := 3", "Busy"]`), `baseType?`, `parentPath?` | Creates an ENUM. |

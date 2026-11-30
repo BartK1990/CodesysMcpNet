@@ -253,6 +253,8 @@ public sealed class CodesysOperations
     public Task<JsonElement> UpdatePouAsync(PouUpdateRequest request, string? project, CancellationToken ct)
     {
         RequestValidator.Validate(request);
+        if (request.NewCode is null && request.NewDeclaration is null)
+            throw new CodesysValidationException("Supply newCode and/or newDeclaration.");
 
         return RunAsync(
             "pou_update.py",
@@ -286,6 +288,12 @@ public sealed class CodesysOperations
                 declaration = request.Declaration,
             },
             ct);
+    }
+
+    public Task<JsonElement> DeleteObjectAsync(ObjectDeleteRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("object_delete.py", project, projectPath => new { projectPath, path = request.Path }, ct);
     }
 
     public Task<JsonElement> CreateGvlAsync(GvlCreateRequest request, string? project, CancellationToken ct)
