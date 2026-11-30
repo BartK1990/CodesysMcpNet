@@ -27,6 +27,13 @@ Set **Max projects** above 1 to configure further projects next to the default o
 
 <Image src={additional} alt="Additional projects list" width="640" />
 
+**Open the project(s) when the server starts** (on by default) starts CODESYS in the background
+right after the server starts and opens every configured project, so the first tool call doesn't
+wait for CODESYS to load. Clear it and **Save** if you don't want CODESYS to start, and hold the
+project file open, until something actually needs it; the session then starts on the first
+request or when you press **Start** on the session card. The setting is saved to
+`StartSessionOnStartup` and takes effect the next time the server starts.
+
 The page follows your system's light/dark preference:
 
 <Image src={settingsDark} alt="The settings page in dark mode" width="640" />
