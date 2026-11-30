@@ -119,6 +119,8 @@
     color: var(--fg);
     font: inherit;
   }
+  .checkbox-label { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; cursor: pointer; }
+  .checkbox-label input { margin: 0; }
   .hint { font-size: 0.85rem; color: var(--muted); margin-top: 0.35rem; }
   #additional-field[hidden] { display: none; }
   .project-row { margin-bottom: 0.5rem; }
@@ -327,6 +329,18 @@
       </div>
     </div>
 
+    <div class="field">
+      <label class="checkbox-label" for="startSessionOnStartup">
+        <input type="checkbox" id="startSessionOnStartup" name="startSessionOnStartup" checked>
+        Open the project(s) when the server starts
+      </label>
+      <div class="hint">
+        When on, CODESYS starts in the background and opens the configured project(s) right after
+        the server starts, so the first call is fast. Turn it off to start CODESYS only on the first
+        request (or with Start below). Takes effect the next time the server starts.
+      </div>
+    </div>
+
     <div class="field" id="additional-field" hidden>
       <label>Additional projects</label>
       <div id="additional-projects"></div>
@@ -376,6 +390,7 @@
     projectPath: document.getElementById('projectPath'),
     profile: document.getElementById('profile'),
     maxProjects: document.getElementById('maxProjects'),
+    startSessionOnStartup: document.getElementById('startSessionOnStartup'),
   };
   const statuses = {
     executablePath: document.getElementById('executablePath-status'),
@@ -509,6 +524,7 @@
       showStatus('projectPath', data.projectExists);
       fields.maxProjects.max = data.maxProjectsLimit || 10;
       fields.maxProjects.value = data.maxProjects || 1;
+      fields.startSessionOnStartup.checked = data.startSessionOnStartup !== false;
       renderAdditional(data.additionalProjects);
       await refreshProfiles(data.profile || '');
     } catch {
@@ -583,6 +599,7 @@
           profile: fields.profile.value.trim(),
           maxProjects: maxProjects(),
           additionalProjectPaths: additionalRows.map((r) => r.input.value.trim()).filter(Boolean),
+          startSessionOnStartup: fields.startSessionOnStartup.checked,
         }),
       });
 
@@ -598,6 +615,7 @@
       showStatus('executablePath', data.executableExists);
       showStatus('projectPath', data.projectExists);
       fields.maxProjects.value = data.maxProjects;
+      fields.startSessionOnStartup.checked = data.startSessionOnStartup;
       renderAdditional(data.additionalProjects);
       showBanner('ok', 'Saved.');
       refreshSessions();

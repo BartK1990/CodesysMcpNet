@@ -31,8 +31,8 @@ change settings through the [settings page](/CodesysMcpNet/guides/settings-page/
 }
 ```
 
-`ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects` and `AdditionalProjectPaths` are what
-the settings page edits; it writes them to `appsettings.production.json`. See
+`ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects`, `AdditionalProjectPaths` and
+`StartSessionOnStartup` are what the settings page edits; it writes them to `appsettings.production.json`. See
 [Multiple projects](/CodesysMcpNet/guides/multiple-projects/) for the last two.
 
 :::caution

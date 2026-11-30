@@ -26,4 +26,10 @@ public sealed class SettingsRequest
     /// current list; pass an empty list to clear it.
     /// </summary>
     public List<string>? AdditionalProjectPaths { get; set; }
+
+    /// <summary>
+    /// Start CODESYS and open the configured project(s) as soon as the server starts. When off,
+    /// CODESYS starts on the first request instead. Omit to keep the current value.
+    /// </summary>
+    public bool? StartSessionOnStartup { get; set; }
 }

@@ -39,12 +39,13 @@ public sealed class AppSettingsWriter
             current.ProjectPath ?? string.Empty,
             current.Profile ?? string.Empty,
             current.EffectiveMaxProjects,
-            current.AdditionalProjectPaths);
+            current.AdditionalProjectPaths,
+            current.StartSessionOnStartup);
     }
 
     /// <summary>
-    /// Validates and saves <paramref name="request"/>. Paths must exist; <c>MaxProjects</c> and
-    /// <c>AdditionalProjectPaths</c> keep their current values when omitted.
+    /// Validates and saves <paramref name="request"/>. Paths must exist; <c>MaxProjects</c>,
+    /// <c>AdditionalProjectPaths</c> and <c>StartSessionOnStartup</c> keep their current values when omitted.
     /// </summary>
     public async Task<SettingsSnapshot> SaveAsync(SettingsRequest request, CancellationToken ct)
     {
@@ -54,6 +55,7 @@ public sealed class AppSettingsWriter
         var profile = request.Profile.Trim();
         var maxProjects = request.MaxProjects ?? current.EffectiveMaxProjects;
         var additional = CleanAdditional(projectPath, request.AdditionalProjectPaths ?? current.AdditionalProjectPaths);
+        var startOnStartup = request.StartSessionOnStartup ?? current.StartSessionOnStartup;
 
         if (!File.Exists(executablePath))
             throw new CodesysValidationException($"CODESYS executable not found: {executablePath}");
@@ -92,6 +94,7 @@ public sealed class AppSettingsWriter
             codesys["Profile"] = profile;
             codesys["MaxProjects"] = maxProjects;
             codesys["AdditionalProjectPaths"] = new JsonArray(additional.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+            codesys["StartSessionOnStartup"] = startOnStartup;
 
             await File.WriteAllTextAsync(_path, root.ToJsonString(WriteOptions), ct);
         }
@@ -100,8 +103,8 @@ public sealed class AppSettingsWriter
             FileLock.Release();
         }
 
-        await WaitForReloadAsync(executablePath, projectPath, profile, maxProjects, additional, ct);
-        return Describe(executablePath, projectPath, profile, maxProjects, additional);
+        await WaitForReloadAsync(executablePath, projectPath, profile, maxProjects, additional, startOnStartup, ct);
+        return Describe(executablePath, projectPath, profile, maxProjects, additional, startOnStartup);
     }
 
     /// <summary>
@@ -109,7 +112,8 @@ public sealed class AppSettingsWriter
     /// the request right after a save — e.g. the page re-reading <c>/projects</c> — already sees it.
     /// </summary>
     private async Task WaitForReloadAsync(
-        string executablePath, string projectPath, string profile, int maxProjects, List<string> additional, CancellationToken ct)
+        string executablePath, string projectPath, string profile, int maxProjects, List<string> additional,
+        bool startOnStartup, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + ReloadWait;
         while (DateTime.UtcNow < deadline)
@@ -119,7 +123,8 @@ public sealed class AppSettingsWriter
                 current.ProjectPath == projectPath &&
                 (current.Profile ?? string.Empty) == profile &&
                 current.EffectiveMaxProjects == maxProjects &&
-                current.AdditionalProjectPaths.SequenceEqual(additional))
+                current.AdditionalProjectPaths.SequenceEqual(additional) &&
+                current.StartSessionOnStartup == startOnStartup)
             {
                 return;
             }
@@ -164,7 +169,8 @@ public sealed class AppSettingsWriter
         string projectPath,
         string profile,
         int maxProjects,
-        IEnumerable<string> additionalProjectPaths) => new(
+        IEnumerable<string> additionalProjectPaths,
+        bool startSessionOnStartup) => new(
         executablePath,
         projectPath,
         profile,
@@ -175,5 +181,6 @@ public sealed class AppSettingsWriter
         additionalProjectPaths
             .Where(p => !string.IsNullOrWhiteSpace(p))
             .Select(p => new ProjectPathStatus(p, File.Exists(p)))
-            .ToList());
+            .ToList(),
+        startSessionOnStartup);
 }

@@ -82,6 +82,11 @@ or updated next to the running binary. That file is loaded as a reloading config
 source (see [Program.cs](McpServer/Program.cs)), so a save takes effect within a couple of
 seconds — no restart needed.
 
+**Open the project(s) when the server starts** (`StartSessionOnStartup`, on by default) starts
+CODESYS and opens every configured project right after the server starts. Clear it to start
+CODESYS only on the first request (or with **Start** on the session card); it takes effect on
+the next server start.
+
 `appsettings.production.json` is intentionally **not** built, published, or committed: it's
 excluded from the project's `Content` items in
 [McpServer.csproj](McpServer/McpServer.csproj) and listed in `.gitignore`. It only ever
@@ -98,8 +103,8 @@ walks the server's own filesystem (drives → folders → files, filtered to `.e
 
 | Method | Route | Body / Query |
 |---|---|---|
-| GET  | `/settings` | – → `{ executablePath, projectPath, profile, executableExists, projectExists, maxProjects, maxProjectsLimit, additionalProjects: [{path, exists}] }` |
-| POST | `/settings` | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths? }` → same shape, `400` if a path doesn't exist or there are more projects than `maxProjects` |
+| GET  | `/settings` | – → `{ executablePath, projectPath, profile, executableExists, projectExists, maxProjects, maxProjectsLimit, additionalProjects: [{path, exists}], startSessionOnStartup }` |
+| POST | `/settings` | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths?, startSessionOnStartup? }` → same shape, `400` if a path doesn't exist or there are more projects than `maxProjects` |
 | GET  | `/files` | `path?` (omit for the drive list), `filter?` (e.g. `.exe`) → `{ path, parent, entries: [{name, fullPath, isDirectory}] }` |
 
 ## Endpoints
@@ -306,8 +311,8 @@ REST-specific; on the MCP side the message text carries the traceback instead).
 }
 ```
 
-`ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects` and `AdditionalProjectPaths` are
-the fields the [settings page](#settings-page) edits, and it writes them to `appsettings.production.json`, not this file — treat the
+`ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects`, `AdditionalProjectPaths` and
+`StartSessionOnStartup` are the fields the [settings page](#settings-page) edits, and it writes them to `appsettings.production.json`, not this file — treat the
 values above as first-run defaults / a template for that generated file, not something you
 need to hand-edit day to day.
 

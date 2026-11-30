@@ -48,7 +48,7 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/session/start` | – start CODESYS and open the project |
 | POST | `/session/stop`  | – stop CODESYS, releasing the project file |
 | GET  | `/settings`      | – current executable, project and profile |
-| POST | `/settings`      | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths? }` |
+| POST | `/settings`      | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths?, startSessionOnStartup? }` |
 | GET  | `/health`        | – liveness, includes `version` |
 | GET  | `/version`       | – `{ "version": "1.0.0" }` |
 
