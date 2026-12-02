@@ -17,6 +17,19 @@ Available types depend on the parent; license and station limits can also apply.
 
 ## Create a station or point
 
+:::caution[IEC 61850 Sampled Values subscriber · WAGO 1.6.9.0]
+Do not create `CIEC61850SV_Subscriber` with `telecontrol_create` or
+`POST /telecontrol/create`, even if `nextPaths` lists it. In two tests the
+project was saved, but reopening it in headless CODESYS timed out. A fresh
+headless session also timed out on an affected copy.
+:::
+
+On copies of a PFC300 project, MCP creation and readback after reopening were
+verified for DNP3 Ethernet and serial masters and slaves; IEC 60870-5-104
+master, slave and redundant slave; and IEC 61850 client, server, GOOSE
+publisher configuration and GOOSE subscriber. These checks covered project
+objects and representative points, not code generation or live PLC traffic.
+
 **Offline** means the change is saved to the `.project` file on the engineering
 computer. No connection to a PLC is required. `telecontrol_create` appends one
 node to a saved WAGO 1.6.9.0 configuration, keeping the existing configurator

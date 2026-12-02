@@ -85,14 +85,16 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.SearchTextAsync(pattern, regex, caseSensitive, ignoreComments, maxResults, project, library, ct));
 
+    private const string SampledValuesNote = " On WAGO Telecontrol 1.6.9.0, do not create the IEC 61850 Sampled Values subscriber (CIEC61850SV_Subscriber), even if nextPaths lists it: saving can leave the project unable to reopen in headless CODESYS.";
+
     [McpServerTool(Name = "telecontrol_create")]
-    [Description("Append one WAGO Telecontrol station, group or point under a configured controller (offline). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0], and optional WAGO scalar properties by name. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code.")]
+    [Description("Append one WAGO Telecontrol station, group or point under a configured controller (offline). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0], and optional WAGO scalar properties by name. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code." + SampledValuesNote)]
     public Task<JsonElement> TelecontrolCreateAsync(TelecontrolCreateRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.CreateTelecontrolNodeAsync(request, project, ct));
 
     [McpServerTool(Name = "telecontrol_node")]
-    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults.")]
+    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults." + SampledValuesNote)]
     public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
         [Description(ProjectDescription)] string? project = null, string? path = null, string? childType = null,
         CancellationToken ct = default) =>

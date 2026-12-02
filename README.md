@@ -128,7 +128,7 @@ Every operation below acts on the default project configured on the
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
 | GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`, `childType` — inspect nodes and preview child defaults. |
-| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [append a WAGO station, group or point](docs/src/content/docs/guides/telecontrol.md). |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [append a WAGO station, group or point](docs/src/content/docs/guides/telecontrol.md). On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |

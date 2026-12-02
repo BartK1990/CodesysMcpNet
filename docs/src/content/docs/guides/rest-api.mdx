@@ -40,7 +40,7 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [Modbus devices](../modbus/). |
 | GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`; optional `childType` to preview defaults. |
-| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [create a WAGO Telecontrol node](../telecontrol/). |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [create a WAGO Telecontrol node](../telecontrol/). On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |
