@@ -38,6 +38,7 @@ export default defineConfig({
             'guides/libraries',
             'guides/code-objects',
             'guides/system-events',
+            'guides/modbus',
             'guides/windows-service',
           ],
         },

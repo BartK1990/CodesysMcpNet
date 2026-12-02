@@ -41,6 +41,7 @@ Python traceback).
 | `pou_create` | `name`, `type` (`PRG`/`FB`/`FUN`/`ITF`), `language?`, `returnType?`, `parentPath?`, `declaration?`, `implementation?` | Creates a POU or interface (`ITF` or `INTERFACE`). To implement an interface, include `IMPLEMENTS` in the FB declaration. |
 | `object_delete` | `path` | Deletes a POU, interface, member, GVL, DUT or enum including children and saves. Requires the exact project-relative path; references remain. |
 | `gvl_create` | `name`, `parentPath?`, `variables?` | Creates a global variable list. |
+| `modbus_create` | `name`, `parentPath`, `kind`, `version` | Adds a [Modbus device or adapter](../../guides/modbus/) with default parameters and saves. |
 | `dut_create` | `name`, `fields`, `baseType?`, `parentPath?` | Creates a STRUCT. |
 | `enum_create` | `name`, `values` (e.g. `["Idle := 3", "Busy"]`), `baseType?`, `parentPath?` | Creates an ENUM. |
 | `system_event_update` | `event`, `function?`, `active?`, `remove?`, `createFunction?` (default true), `parentPath?`, `application?` | Adds, changes or removes the handler of one System Event and saves the project. A missing function is created with the event's interface; the target's event libraries are referenced when missing. See [System Events](/guides/system-events/). |

@@ -126,6 +126,7 @@ Every operation below acts on the default project configured on the
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
+| POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |
@@ -176,6 +177,7 @@ REST routes:
 | `pou_create` | `POST /pou/create` |
 | `object_delete` | `POST /object/delete` |
 | `gvl_create` | `POST /gvl/create` |
+| `modbus_create` | `POST /modbus/create` |
 | `dut_create` | `POST /dut/create` |
 | `enum_create` | `POST /enum/create` |
 | `compile` | `POST /compile` |

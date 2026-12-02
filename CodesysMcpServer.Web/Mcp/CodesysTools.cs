@@ -163,6 +163,12 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.DeleteObjectAsync(request, project, ct));
 
+    [McpServerTool(Name = "modbus_create")]
+    [Description("Add an offline CODESYS device by name, exact parentPath, installed device-description version and kind. Add ethernet or serial-com below the controller; add tcp-client, tcp-local-server, serial-client or serial-local-server below the corresponding adapter. Use tcp-remote-server or serial-remote-server below a client. Client means master, server means slave. Saves with device defaults.")]
+    public Task<JsonElement> ModbusCreateAsync(ModbusCreateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CreateModbusAsync(request, project, ct));
+
     [McpServerTool(Name = "gvl_create")]
     [Description("Create a new global variable list, optionally with initial variables.")]
     public Task<JsonElement> GvlCreateAsync(

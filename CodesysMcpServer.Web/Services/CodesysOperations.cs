@@ -296,6 +296,13 @@ public sealed class CodesysOperations
         return RunAsync("object_delete.py", project, projectPath => new { projectPath, path = request.Path }, ct);
     }
 
+    public Task<JsonElement> CreateModbusAsync(ModbusCreateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("modbus_create.py", project,
+            projectPath => new { projectPath, request.Name, request.ParentPath, request.Kind, request.Version }, ct);
+    }
+
     public Task<JsonElement> CreateGvlAsync(GvlCreateRequest request, string? project, CancellationToken ct)
     {
         RequestValidator.Validate(request);

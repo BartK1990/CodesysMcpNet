@@ -403,6 +403,12 @@ app.MapPost("/object/delete", (ObjectDeleteRequest request, string? project, Can
     .WithTags("Delete")
     .WithSummary("Delete a code object and its children by exact project-relative path, then save.");
 
+app.MapPost("/modbus/create", (ModbusCreateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CreateModbusAsync(request, project, ct2), ct))
+    .WithName("CreateModbus")
+    .WithTags("Create")
+    .WithSummary("Add a CODESYS Modbus device or bus adapter to the project and save.");
+
 app.MapPost("/gvl/create", (GvlCreateRequest request, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.CreateGvlAsync(request, project, ct2), ct))
     .WithName("CreateGvl")
