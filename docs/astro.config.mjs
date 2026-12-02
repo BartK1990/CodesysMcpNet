@@ -39,6 +39,7 @@ export default defineConfig({
             'guides/code-objects',
             'guides/system-events',
             'guides/modbus',
+            'guides/telecontrol',
             'guides/windows-service',
           ],
         },

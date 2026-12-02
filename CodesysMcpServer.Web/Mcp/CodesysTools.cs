@@ -85,6 +85,12 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.SearchTextAsync(pattern, regex, caseSensitive, ignoreComments, maxResults, project, library, ct));
 
+    [McpServerTool(Name = "telecontrol_node")]
+    [Description("Inspect the WAGO Telecontrol configuration under controllerPath (project-relative controller device path). Omit nodeId for Configuration; use a child ID to inspect a station or point. Returns direct children and the child types advertised by the installed WAGO plug-in.")]
+    public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, project, ct));
+
     [McpServerTool(Name = "task_config")]
     [Description("Task configuration of every application: per task its kind (Cyclic/Event/Status/Freewheeling/External), priority, interval (also normalized to ms), event variable or external event, watchdog, and the POUs it calls, in call order; duplicatePous lists POUs the task calls more than once (each call runs the POU again in the same cycle). Per task configuration also systemEvents (configured System Event handlers: event, function, active, parameterType) and availableSystemEvents (the events the target offers; set handlers with system_event_update). Only the POUs attached directly to the task are listed, not what they call in turn. Acts on the default project unless project names another configured one.")]
     public Task<JsonElement> TaskConfigAsync(

@@ -178,6 +178,9 @@ public sealed class CodesysOperations
 
     private static string? Blank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
+    public Task<JsonElement> GetTelecontrolNodeAsync(string controllerPath, Guid? nodeId, string? project, CancellationToken ct) =>
+        RunAsync("telecontrol_node.py", project, projectPath => new { projectPath, controllerPath, nodeId }, ct);
+
     public Task<JsonElement> GetTaskConfigurationAsync(string? project, CancellationToken ct) =>
         RunAsync("task_config.py", project, projectPath => new { projectPath }, ct);
 
