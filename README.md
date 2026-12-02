@@ -131,6 +131,9 @@ Every operation below acts on the default project configured on the
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
+| POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
+| GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`, `childType` — inspect nodes and preview child defaults. |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [append a WAGO station, group or point](docs/src/content/docs/guides/telecontrol.md). On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |
@@ -181,6 +184,9 @@ REST routes:
 | `pou_create` | `POST /pou/create` |
 | `object_delete` | `POST /object/delete` |
 | `gvl_create` | `POST /gvl/create` |
+| `modbus_create` | `POST /modbus/create` |
+| `telecontrol_node` | `GET /telecontrol/node` |
+| `telecontrol_create` | `POST /telecontrol/create` |
 | `dut_create` | `POST /dut/create` |
 | `enum_create` | `POST /enum/create` |
 | `compile` | `POST /compile` |
@@ -288,6 +294,14 @@ A failed validation or script run raises `McpException`, so its message reaches 
 calling model as a tool error — the same detail the REST layer puts in a ProblemDetails
 body, just without the HTTP status code or `exitCode`/`stderr` extensions (those are
 REST-specific; on the MCP side the message text carries the traceback instead).
+
+### Creating Modbus masters and slaves
+
+Use `modbus_create` for TCP or serial devices. To poll a meter, add a client
+(master) below the bus adapter, then add a remote server (slave) below that
+client. To make the PLC itself answer requests, add a local server directly
+below the adapter. Each call saves one offline device with CODESYS defaults.
+See the [Modbus guide](docs/src/content/docs/guides/modbus.md) for request examples.
 
 ## Configuration (`appsettings.json`)
 

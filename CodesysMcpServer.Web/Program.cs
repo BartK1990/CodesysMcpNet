@@ -371,6 +371,18 @@ app.MapGet("/search", (string pattern, bool? regex, bool? caseSensitive, bool? i
     .WithTags("Read")
     .WithSummary("Search declarations and implementations of all POUs, members, GVLs, DUTs and ENUMs.");
 
+app.MapPost("/telecontrol/create", (TelecontrolCreateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CreateTelecontrolNodeAsync(request, project, ct2), ct))
+    .WithName("CreateTelecontrolNode")
+    .WithTags("Create")
+    .WithSummary("Append an offline WAGO station or point and save the project.");
+
+app.MapGet("/telecontrol/node", (string controllerPath, Guid? nodeId, string? path, string? childType, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct2), ct))
+    .WithName("GetTelecontrolNode")
+    .WithTags("Read")
+    .WithSummary("Read a WAGO configurator node, its children and supported child types.");
+
 app.MapGet("/tasks", (string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.GetTaskConfigurationAsync(project, ct2), ct))
     .WithName("GetTaskConfiguration")
@@ -402,6 +414,12 @@ app.MapPost("/object/delete", (ObjectDeleteRequest request, string? project, Can
     .WithName("DeleteObject")
     .WithTags("Delete")
     .WithSummary("Delete a code object and its children by exact project-relative path, then save.");
+
+app.MapPost("/modbus/create", (ModbusCreateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CreateModbusAsync(request, project, ct2), ct))
+    .WithName("CreateModbus")
+    .WithTags("Create")
+    .WithSummary("Add a CODESYS Modbus device or bus adapter to the project and save.");
 
 app.MapPost("/gvl/create", (GvlCreateRequest request, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.CreateGvlAsync(request, project, ct2), ct))

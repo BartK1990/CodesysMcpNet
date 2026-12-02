@@ -85,6 +85,21 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.SearchTextAsync(pattern, regex, caseSensitive, ignoreComments, maxResults, project, library, ct));
 
+    private const string SampledValuesNote = " On WAGO Telecontrol 1.6.9.0, do not create the IEC 61850 Sampled Values subscriber (CIEC61850SV_Subscriber), even if nextPaths lists it: saving can leave the project unable to reopen in headless CODESYS.";
+
+    [McpServerTool(Name = "telecontrol_create")]
+    [Description("Append one WAGO Telecontrol station, group or point under a configured controller (offline). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0], and optional WAGO scalar properties by name. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code." + SampledValuesNote)]
+    public Task<JsonElement> TelecontrolCreateAsync(TelecontrolCreateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CreateTelecontrolNodeAsync(request, project, ct));
+
+    [McpServerTool(Name = "telecontrol_node")]
+    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults." + SampledValuesNote)]
+    public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
+        [Description(ProjectDescription)] string? project = null, string? path = null, string? childType = null,
+        CancellationToken ct = default) =>
+        Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct));
+
     [McpServerTool(Name = "task_config")]
     [Description("Task configuration of every application: per task its kind (Cyclic/Event/Status/Freewheeling/External), priority, interval (also normalized to ms), event variable or external event, watchdog, and the POUs it calls, in call order; duplicatePous lists POUs the task calls more than once (each call runs the POU again in the same cycle). Per task configuration also systemEvents (configured System Event handlers: event, function, active, parameterType) and availableSystemEvents (the events the target offers; set handlers with system_event_update). Only the POUs attached directly to the task are listed, not what they call in turn. Acts on the default project unless project names another configured one.")]
     public Task<JsonElement> TaskConfigAsync(
@@ -162,6 +177,12 @@ public sealed class CodesysTools
         [Description(ProjectDescription)] string? project = null,
         CancellationToken ct = default) =>
         Run(() => _ops.DeleteObjectAsync(request, project, ct));
+
+    [McpServerTool(Name = "modbus_create")]
+    [Description("Add an offline CODESYS device by name, exact parentPath, installed device-description version and kind. Add ethernet or serial-com below the controller; add tcp-client, tcp-local-server, serial-client or serial-local-server below the corresponding adapter. Use tcp-remote-server or serial-remote-server below a client. Client means master, server means slave. Saves with device defaults.")]
+    public Task<JsonElement> ModbusCreateAsync(ModbusCreateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CreateModbusAsync(request, project, ct));
 
     [McpServerTool(Name = "gvl_create")]
     [Description("Create a new global variable list, optionally with initial variables.")]
