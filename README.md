@@ -288,6 +288,14 @@ calling model as a tool error — the same detail the REST layer puts in a Probl
 body, just without the HTTP status code or `exitCode`/`stderr` extensions (those are
 REST-specific; on the MCP side the message text carries the traceback instead).
 
+### Creating Modbus masters and slaves
+
+Use `modbus_create` for TCP or serial devices. To poll a meter, add a client
+(master) below the bus adapter, then add a remote server (slave) below that
+client. To make the PLC itself answer requests, add a local server directly
+below the adapter. Each call saves one offline device with CODESYS defaults.
+See the [Modbus guide](docs/src/content/docs/guides/modbus.md) for request examples.
+
 ## Configuration (`appsettings.json`)
 
 ```jsonc

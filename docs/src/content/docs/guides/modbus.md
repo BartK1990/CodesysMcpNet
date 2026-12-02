@@ -23,6 +23,14 @@ For example, with an existing Ethernet adapter named `Eth` below `PLC`:
 
 The response includes `created`, `saved`, `kind`, `version`, and the new `path`
 (here `PLC/Eth/MeterClient`). Use that path as the parent to add a remote server.
+
+For example, the next MCP call to `modbus_create` takes these tool arguments:
+
+```json
+{"request":{"parentPath":"PLC/Eth/MeterClient","name":"Meter01","kind":"tcp-remote-server","version":"4.6.0.0"}}
+```
+
+For REST, send the inner `request` object as the body of `POST /modbus/create`.
 Each successful call saves separately. Existing names are rejected. Devices
 start with CODESYS defaults; configure addresses, registers, and channel mappings
 in the device editor. This operation does not download the project or contact a PLC.
