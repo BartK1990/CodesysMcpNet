@@ -42,7 +42,8 @@ Python traceback).
 | `object_delete` | `path` | Deletes a POU, interface, member, GVL, DUT or enum including children and saves. Requires the exact project-relative path; references remain. |
 | `gvl_create` | `name`, `parentPath?`, `variables?` | Creates a global variable list. |
 | `modbus_create` | `name`, `parentPath`, `kind`, `version` | Adds a [Modbus device or adapter](../../guides/modbus/) with default parameters and saves. |
-| `telecontrol_node` | `controllerPath`, `nodeId?` | Lists the direct children and possible child types of a [WAGO configurator node](../../guides/telecontrol/). |
+| `telecontrol_node` | `controllerPath`, `path?` or `nodeId?`, `childType?` | Lists children and candidate creation paths; previews a child type's scalar property defaults. |
+| `telecontrol_create` | `controllerPath`, `path`, `properties?` | Appends a [WAGO configurator node](../../guides/telecontrol/) and verifies it after reopening the project. |
 | `dut_create` | `name`, `fields`, `baseType?`, `parentPath?` | Creates a STRUCT. |
 | `enum_create` | `name`, `values` (e.g. `["Idle := 3", "Busy"]`), `baseType?`, `parentPath?` | Creates an ENUM. |
 | `system_event_update` | `event`, `function?`, `active?`, `remove?`, `createFunction?` (default true), `parentPath?`, `application?` | Adds, changes or removes the handler of one System Event and saves the project. A missing function is created with the event's interface; the target's event libraries are referenced when missing. See [System Events](/guides/system-events/). |

@@ -39,7 +39,8 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [Modbus devices](../modbus/). |
-| GET | `/telecontrol/node` | `controllerPath`, optional `nodeId` — [WAGO Telecontrol](../telecontrol/). |
+| GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`; optional `childType` to preview defaults. |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [create a WAGO Telecontrol node](../telecontrol/). |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |

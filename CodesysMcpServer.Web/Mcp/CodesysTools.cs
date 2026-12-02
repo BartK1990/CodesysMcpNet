@@ -85,11 +85,18 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.SearchTextAsync(pattern, regex, caseSensitive, ignoreComments, maxResults, project, library, ct));
 
-    [McpServerTool(Name = "telecontrol_node")]
-    [Description("Inspect the WAGO Telecontrol configuration under controllerPath (project-relative controller device path). Omit nodeId for Configuration; use a child ID to inspect a station or point. Returns direct children and the child types advertised by the installed WAGO plug-in.")]
-    public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
+    [McpServerTool(Name = "telecontrol_create")]
+    [Description("Append one WAGO Telecontrol station, group or point under a configured controller (offline). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0], and optional WAGO scalar properties by name. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code.")]
+    public Task<JsonElement> TelecontrolCreateAsync(TelecontrolCreateRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
-        Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, project, ct));
+        Run(() => _ops.CreateTelecontrolNodeAsync(request, project, ct));
+
+    [McpServerTool(Name = "telecontrol_node")]
+    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults.")]
+    public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
+        [Description(ProjectDescription)] string? project = null, string? path = null, string? childType = null,
+        CancellationToken ct = default) =>
+        Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct));
 
     [McpServerTool(Name = "task_config")]
     [Description("Task configuration of every application: per task its kind (Cyclic/Event/Status/Freewheeling/External), priority, interval (also normalized to ms), event variable or external event, watchdog, and the POUs it calls, in call order; duplicatePous lists POUs the task calls more than once (each call runs the POU again in the same cycle). Per task configuration also systemEvents (configured System Event handlers: event, function, active, parameterType) and availableSystemEvents (the events the target offers; set handlers with system_event_update). Only the POUs attached directly to the task are listed, not what they call in turn. Acts on the default project unless project names another configured one.")]

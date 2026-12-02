@@ -298,10 +298,46 @@ def test_message_position():
     check("missing", api.parse_message_position(None), None)
 
 
+def test_telecontrol_append():
+    import base64
+    import gzip
+    import io
+    import xml.etree.ElementTree as ET
+    from telecontrol_storage import append_node, parse_path
+
+    print("WAGO Telecontrol append")
+    xml = (u'<WAGOTLC_ProjectDescription Version="1.6.9.0"><CConfiguration>'
+           u'<CServerDNP3><CApplLayer/></CServerDNP3></CConfiguration>'
+           u'<MappingList><Link Ref="existing"/></MappingList></WAGOTLC_ProjectDescription>')
+    buffer = io.BytesIO()
+    with gzip.GzipFile(fileobj=buffer, mode="wb") as target:
+        target.write(xml.encode("utf-8"))
+    wrapper = (u'<WAGOTLC_ProjectDescription><Compressed>' +
+               base64.b64encode(buffer.getvalue()).decode("ascii") +
+               u'</Compressed></WAGOTLC_ProjectDescription>')
+    path = parse_path(u"CServerDNP3[0]/CLinkLayer[0]")
+    changed = append_node(wrapper, path, {u"Description": u"Meter A&B"}, u"test-id")
+    compressed = ET.fromstring(changed).findtext("Compressed")
+    with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(compressed))) as source:
+        result = ET.fromstring(source.read())
+    check("existing mapping", result.find("MappingList/Link").get("Ref"), u"existing")
+    server = result.find("CConfiguration/CServerDNP3")
+    check("existing child retained", [c.tag for c in server], [u"CApplLayer", u"CLinkLayer"])
+    check("new properties", [(p.get("Name"), p.get("Val")) for p in server.find("CLinkLayer")],
+          [(u"ObjectID", u"test-id"), (u"Description", u"Meter A&B")])
+    try:
+        append_node(changed, path, {}, u"retry")
+    except ValueError:
+        duplicate_rejected = True
+    else:
+        duplicate_rejected = False
+    check("same path cannot be appended twice", duplicate_rejected, True)
+
+
 def main():
     for test in (test_gvl, test_struct, test_enum, test_alias, test_pou_kind, test_round_trips,
                  test_name_filter, test_search, test_interval, test_duplicates, test_libraries, test_recipes,
-                 test_message_position):
+                 test_message_position, test_telecontrol_append):
         test()
 
     print("")

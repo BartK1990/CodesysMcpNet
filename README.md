@@ -127,7 +127,8 @@ Every operation below acts on the default project configured on the
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
-| GET | `/telecontrol/node` | `controllerPath`, optional `nodeId` — [inspect a WAGO configurator node](docs/src/content/docs/guides/telecontrol.md). |
+| GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`, `childType` — inspect nodes and preview child defaults. |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [append a WAGO station, group or point](docs/src/content/docs/guides/telecontrol.md). |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |
@@ -180,6 +181,7 @@ REST routes:
 | `gvl_create` | `POST /gvl/create` |
 | `modbus_create` | `POST /modbus/create` |
 | `telecontrol_node` | `GET /telecontrol/node` |
+| `telecontrol_create` | `POST /telecontrol/create` |
 | `dut_create` | `POST /dut/create` |
 | `enum_create` | `POST /enum/create` |
 | `compile` | `POST /compile` |

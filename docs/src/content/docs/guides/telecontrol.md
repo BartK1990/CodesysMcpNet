@@ -1,6 +1,6 @@
 ---
 title: WAGO Telecontrol
-description: Inspect protocol stations and points in the WAGO Telecontrol Configurator.
+description: Inspect and create protocol stations and points in the WAGO Telecontrol Configurator.
 ---
 
 Call `telecontrol_node` (`GET /telecontrol/node`) with the project-relative path
@@ -8,13 +8,53 @@ of the **controller**, for example `_750_8302_PFC300`. The controller must conta
 a WAGO Telecontrol Configurator device and the plug-in must be installed in the
 selected CODESYS profile. This integration uses the WAGO 1.6.9.0 object model.
 
-Omit `nodeId` to start at **Configuration**. The response includes the node's
+Omit `path` and `nodeId` to start at **Configuration**. The response includes the node's
 `id`, `name`, `type`, its direct `children` and the `allowedTypes` advertised by
-the plug-in. Pass a child's `id` as `nodeId` to inspect the next level. An empty
+the plug-in. Pass a child's `path` to inspect the next level. IDs are local to
+the open WAGO model and may change after a save and reopen. An empty
 configuration can still list DNP3, IEC 60870 and IEC 61850 station types.
 Available types depend on the parent; license and station limits can also apply.
 
-## Engineering stations and points
+## Create a station or point
+
+**Offline** means the change is saved to the `.project` file on the engineering
+computer. No connection to a PLC is required. `telecontrol_create` appends one
+node to a saved WAGO 1.6.9.0 configuration, keeping the existing configurator
+device. Call `telecontrol_node` first and choose an entry from `nextPaths`.
+For example, to add the first DNP3 slave:
+
+```json
+{"request":{"controllerPath":"_750_8302_PFC300","path":"CServerDNP3[0]"}}
+```
+
+For `POST /telecontrol/create`, send the inner `request` object. Inspect the new
+station by path for its available children. For a DNP3 binary input, create
+`CApplLayer[0]` under the slave, then `CGrpBinaryInput[0]` under that layer. The
+point itself can set WAGO properties at creation:
+
+```json
+{
+  "request": {
+    "controllerPath": "_750_8302_PFC300",
+    "path": "CServerDNP3[0]/CApplLayer[0]/CGrpBinaryInput[0]/CBinaryInput[0]",
+    "properties": {"DatapointName": "BreakerClosed", "Index": "0"}
+  }
+}
+```
+
+The bracketed number is the zero-based sibling position **within that node
+type**, not a protocol address. Existing paths are rejected. `properties` takes
+string values. To discover the fields **before** creating a child, call
+`telecontrol_node` on its parent with `childType` set to an entry in `allowedTypes`;
+`childDefaults` lists its field names and default values. Each creation saves, reopens, and checks the new node and its
+requested values. The response includes `path`, `type`, `name`, `id`, `created`
+and `saved`. Re-read paths if someone reorders the configuration in the IDE.
+
+The tool creates engineering objects. Configure or review PLC variable mappings,
+protocol addresses and required child objects, then use the configurator's
+**Check** and **Generate code** commands before deployment.
+
+## Bulk interchange
 
 `telecontrol_node` is read-only. For bulk engineering, WAGO documents different
 interchange formats for each protocol:
@@ -28,19 +68,3 @@ interchange formats for each protocol:
 
 See the [WAGO protocol overview](https://www.wago.com/global/power-engineering/renewable-energy-generation/reliable-telecontrol-technology/telecontrol-technology-rtu)
 and the [1.6.9.0 package and protocol manuals](https://downloadcenter.wago.com/wago/software/details/mcev37xitstrd821u2q).
-
-### Headless creation: feasibility result
-
-On a disposable copy of a PFC300 project, CODESYS native device export/import
-preserved all six tested station roles: DNP3 Ethernet master and slave, IEC
-60870-5-104 master and slave, and IEC 61850 client and server. After closing and
-reopening the project, the WAGO plug-in also recognized a DNP3 slave binary
-input beneath **Appl. Layer → Group Binary Input**.
-
-The experiment modified the embedded `WAGOTLC_ProjectDescription` in the
-export of a single configurator device. Import at the project root skipped
-the device; removing the device on the disposable copy and importing it under
-the controller worked. This establishes that offline creation can persist. It
-does not establish that replacing a populated device preserves existing
-mappings or generated-code references. Code generation, PLC variable binding
-and runtime communication were not tested. No MCP write tool uses this path.

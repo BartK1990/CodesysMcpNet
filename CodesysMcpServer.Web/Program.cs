@@ -371,8 +371,14 @@ app.MapGet("/search", (string pattern, bool? regex, bool? caseSensitive, bool? i
     .WithTags("Read")
     .WithSummary("Search declarations and implementations of all POUs, members, GVLs, DUTs and ENUMs.");
 
-app.MapGet("/telecontrol/node", (string controllerPath, Guid? nodeId, string? project, CancellationToken ct) =>
-        RunAsync(ct2 => ops.GetTelecontrolNodeAsync(controllerPath, nodeId, project, ct2), ct))
+app.MapPost("/telecontrol/create", (TelecontrolCreateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CreateTelecontrolNodeAsync(request, project, ct2), ct))
+    .WithName("CreateTelecontrolNode")
+    .WithTags("Create")
+    .WithSummary("Append an offline WAGO station or point and save the project.");
+
+app.MapGet("/telecontrol/node", (string controllerPath, Guid? nodeId, string? path, string? childType, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct2), ct))
     .WithName("GetTelecontrolNode")
     .WithTags("Read")
     .WithSummary("Read a WAGO configurator node, its children and supported child types.");
