@@ -28,3 +28,19 @@ interchange formats for each protocol:
 
 See the [WAGO protocol overview](https://www.wago.com/global/power-engineering/renewable-energy-generation/reliable-telecontrol-technology/telecontrol-technology-rtu)
 and the [1.6.9.0 package and protocol manuals](https://downloadcenter.wago.com/wago/software/details/mcev37xitstrd821u2q).
+
+### Headless creation: feasibility result
+
+On a disposable copy of a PFC300 project, CODESYS native device export/import
+preserved all six tested station roles: DNP3 Ethernet master and slave, IEC
+60870-5-104 master and slave, and IEC 61850 client and server. After closing and
+reopening the project, the WAGO plug-in also recognized a DNP3 slave binary
+input beneath **Appl. Layer → Group Binary Input**.
+
+The experiment modified the embedded `WAGOTLC_ProjectDescription` in the
+export of a single configurator device. Import at the project root skipped
+the device; removing the device on the disposable copy and importing it under
+the controller worked. This establishes that offline creation can persist. It
+does not establish that replacing a populated device preserves existing
+mappings or generated-code references. Code generation, PLC variable binding
+and runtime communication were not tested. No MCP write tool uses this path.
