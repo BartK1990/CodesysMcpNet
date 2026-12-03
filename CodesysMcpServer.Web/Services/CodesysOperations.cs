@@ -185,14 +185,23 @@ public sealed class CodesysOperations
     {
         RequestValidator.Validate(request);
         return RunAsync("telecontrol_node.py", project,
-            projectPath => new { projectPath, request.ControllerPath, createPath = request.Path, request.Properties }, ct);
+            projectPath => new { projectPath, request.ControllerPath, createPath = request.Path, request.Properties, request.Variables }, ct);
     }
 
     public Task<JsonElement> UpdateTelecontrolAsync(TelecontrolUpdateRequest request, string? project, CancellationToken ct)
     {
         RequestValidator.Validate(request);
+        if ((request.Properties is null || request.Properties.Count == 0) && (request.Variables is null || request.Variables.Count == 0))
+            throw new CodesysValidationException("Supply properties or variables to change.");
         return RunAsync("telecontrol_node.py", project, projectPath => new
-            { projectPath, action = "update", request.ControllerPath, request.Path, request.Revision, request.Properties }, ct);
+            { projectPath, action = "update", request.ControllerPath, request.Path, request.Revision, request.Properties, request.Variables }, ct);
+    }
+
+    public Task<JsonElement> GenerateTelecontrolAsync(TelecontrolGenerateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("telecontrol_generate.py", project, projectPath => new
+            { projectPath, request.ControllerPath }, ct);
     }
 
     public Task<JsonElement> DeleteTelecontrolAsync(TelecontrolDeleteRequest request, string? project, CancellationToken ct)
@@ -204,6 +213,13 @@ public sealed class CodesysOperations
 
     public Task<JsonElement> ProtocolDevicesAsync(string? project, CancellationToken ct) =>
         RunAsync("modbus_create.py", project, projectPath => new { projectPath, action = "list" }, ct);
+
+    public Task<JsonElement> CreateProtocolDeviceAsync(ProtocolDeviceCreateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("modbus_create.py", project,
+            projectPath => new { projectPath, request.Name, request.ParentPath, request.Kind, request.Version }, ct);
+    }
 
     public Task<JsonElement> DeleteProtocolDeviceAsync(ProtocolDeviceDeleteRequest request, string? project, CancellationToken ct)
     {

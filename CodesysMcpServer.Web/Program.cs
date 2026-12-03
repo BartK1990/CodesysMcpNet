@@ -375,20 +375,30 @@ app.MapPost("/telecontrol/create", (TelecontrolCreateRequest request, string? pr
         RunAsync(ct2 => ops.CreateTelecontrolNodeAsync(request, project, ct2), ct))
     .WithName("CreateTelecontrolNode")
     .WithTags("Create")
-    .WithSummary("Append an offline WAGO station or point and save the project.");
+    .WithSummary("Append an offline WAGO or CODESYS Telecontrol station, group or point and save the project.");
 
 app.MapGet("/telecontrol/node", (string controllerPath, Guid? nodeId, string? path, string? childType, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct2), ct))
     .WithName("GetTelecontrolNode")
     .WithTags("Read")
-    .WithSummary("Read a WAGO configurator node, its children and supported child types.");
+    .WithSummary("Read a WAGO or CODESYS Telecontrol configurator node, its children and supported child types.");
 
 app.MapPost("/telecontrol/update", (TelecontrolUpdateRequest request, string? project, CancellationToken ct) =>
         RunAsync(token => ops.UpdateTelecontrolAsync(request, project, token), ct)).WithTags("Update");
+app.MapPost("/telecontrol/generate", (TelecontrolGenerateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.GenerateTelecontrolAsync(request, project, token), ct))
+    .WithName("GenerateTelecontrolCode")
+    .WithTags("Update")
+    .WithSummary("Check a CODESYS Telecontrol (IEC 60870-5-104) configuration and generate its PLC code, then save.");
 app.MapPost("/telecontrol/delete", (TelecontrolDeleteRequest request, string? project, CancellationToken ct) =>
         RunAsync(token => ops.DeleteTelecontrolAsync(request, project, token), ct)).WithTags("Delete");
 app.MapGet("/protocol/devices", (string? project, CancellationToken ct) =>
         RunAsync(token => ops.ProtocolDevicesAsync(project, token), ct)).WithTags("Read");
+app.MapPost("/protocol/device/create", (ProtocolDeviceCreateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.CreateProtocolDeviceAsync(request, project, token), ct))
+    .WithName("CreateProtocolDevice")
+    .WithTags("Create")
+    .WithSummary("Add a Modbus device, a DNP3 ETH device helper or a CODESYS Telecontrol (IEC 60870-5-104) configurator and save.");
 app.MapPost("/protocol/device/delete", (ProtocolDeviceDeleteRequest request, string? project, CancellationToken ct) =>
         RunAsync(token => ops.DeleteProtocolDeviceAsync(request, project, token), ct)).WithTags("Delete");
 

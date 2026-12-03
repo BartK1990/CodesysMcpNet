@@ -349,10 +349,77 @@ def test_telecontrol_append():
     check("reference outside deleted subtree rejected", referenced_rejected, True)
 
 
+def test_codesys_telecontrol():
+    import xml.etree.ElementTree as ET
+    from telecontrol_storage import (append_tree, edit_node, empty_codesys_description, mapping_variables,
+                                     parse_path, _same_xml)
+
+    print("CODESYS Telecontrol (IEC 60870-5-104) storage")
+    ids = iter([u"11111111-1111-1111-1111-111111111111", u"22222222-2222-2222-2222-222222222222",
+                u"33333333-3333-3333-3333-333333333333"])
+    new_id = lambda: next(ids)
+    xml = (u'<TLC_ProjectDescription Version="1.1.4.0" Guid="g"><MappingList>'
+           u'<CMappingItem ID="aaaa" Variable="iec_counter" DataType="REAL" IsGVLVariable="True" /></MappingList>'
+           u'<CIEC60870S_Configuration Text="Configuration"><CIEC60870S_Server Text="S">'
+           u'<CIEC60870S_ASDULayer Text="A"><CIEC60870S_Grp_M_SP Text="G" />'
+           u'<CIEC60870S_Grp_M_ME Text="M"><CIEC60870S_Obj_M_ME Text="P" IEC754="aaaa" InfoObjAdr="1" />'
+           u'</CIEC60870S_Grp_M_ME></CIEC60870S_ASDULayer></CIEC60870S_Server></CIEC60870S_Configuration>'
+           u'<EnumList /><ExtendetData /></TLC_ProjectDescription>')
+    point = parse_path(u"CIEC60870S_Server[0]/CIEC60870S_ASDULayer[0]/CIEC60870S_Grp_M_SP[0]/CIEC60870S_Obj_M_SP[0]")
+    tree = (u"CIEC60870S_Obj_M_SP", [(u"Text", u"SP"), (u"InfoObjAdr", u"100"), (u"SPI", u"0"), (u"IV", u"")], [])
+    changed = append_tree(xml, point, tree, {u"SPI": (u"PLC_PRG.xBreaker", u"BOOL", u"0")}, new_id)
+    root = ET.fromstring(changed)
+    sp = root.find("CIEC60870S_Configuration/CIEC60870S_Server/CIEC60870S_ASDULayer/CIEC60870S_Grp_M_SP/CIEC60870S_Obj_M_SP")
+    check("point appended with attributes", (sp.get("InfoObjAdr"), sp.get("IV")), (u"100", u""))
+    check("variable mapped by new ID", sp.get("SPI"), u"11111111-1111-1111-1111-111111111111")
+    check("mapping item added", mapping_variables(changed),
+          {u"aaaa": u"iec_counter", u"11111111-1111-1111-1111-111111111111": u"PLC_PRG.xBreaker"})
+    item = [i for i in root.find("MappingList") if i.get("ID").startswith(u"1111")][0]
+    check("mapping item fields", (item.get("DataType"), item.get("IsGVLVariable")), (u"BOOL", u"False"))
+    try:
+        append_tree(changed, point, tree, {}, new_id)
+    except ValueError:
+        duplicate_rejected = True
+    else:
+        duplicate_rejected = False
+    check("same path cannot be appended twice", duplicate_rejected, True)
+    remapped = edit_node(changed, point, None, {u"InfoObjAdr": u"101"}, False, "codesys",
+                         {u"SPI": (u"PLC_PRG.xOther", u"BOOL", u"0"), u"IV": (u"", u"BOOL", u"")}, new_id)
+    check("remap replaces the old mapping item", sorted(mapping_variables(remapped).values()),
+          [u"PLC_PRG.xOther", u"iec_counter"])
+    unmapped = edit_node(remapped, point, None, {}, False, "codesys", {u"SPI": (u"", u"BOOL", u"0")}, new_id)
+    check("unmapped property reset and item dropped",
+          (ET.fromstring(unmapped).find(".//CIEC60870S_Obj_M_SP").get("SPI"), sorted(mapping_variables(unmapped).values())),
+          (u"0", [u"iec_counter"]))
+    deleted = edit_node(remapped, point, None, {}, True, "codesys")
+    check("delete removes the point and its mapping", (ET.fromstring(deleted).find(".//CIEC60870S_Obj_M_SP"),
+                                                       sorted(mapping_variables(deleted).values())), (None, [u"iec_counter"]))
+    group = parse_path(u"CIEC60870S_Server[0]/CIEC60870S_ASDULayer[0]/CIEC60870S_Grp_M_ME[0]")
+    kept = edit_node(xml, group, None, {}, True, "codesys")
+    check("deleting a subtree drops its mappings", mapping_variables(kept), {})
+    check("CODESYS re-serialization is equivalent",
+          _same_xml(xml.replace(u'" />', u'"/>'), xml, "codesys"), True)
+    check("WAGO comparison stays exact", _same_xml(xml.replace(u'" />', u'"/>'), xml, "wago"), False)
+    empty = empty_codesys_description()
+    check("empty configuration", [c.tag for c in ET.fromstring(empty)],
+          [u"MappingList", u"CIEC60870S_Configuration", u"EnumList", u"ExtendetData"])
+
+
+def test_dialog_guard():
+    import dialog_guard
+
+    print("Dialog guard")
+    with dialog_guard.DialogGuard() as guard:
+        pass
+    check("no-op outside CODESYS", (guard.messages, guard._thread), ([], None))
+    check("no window to post to", dialog_guard._post(0, dialog_guard.WM_CLOSE), False)
+
+
 def main():
     for test in (test_gvl, test_struct, test_enum, test_alias, test_pou_kind, test_round_trips,
                  test_name_filter, test_search, test_interval, test_duplicates, test_libraries, test_recipes,
-                 test_message_position, test_telecontrol_append):
+                 test_message_position, test_telecontrol_append, test_codesys_telecontrol,
+                 test_dialog_guard):
         test()
 
     print("")

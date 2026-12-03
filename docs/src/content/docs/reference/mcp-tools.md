@@ -46,11 +46,13 @@ Python traceback).
 | `modbus_channel_write` | `path`, `action`, `revision`, `channelId?`, `channel?`, `resetMappings?` | Create, update or delete one polling channel. |
 | `modbus_mappings` | `path`, `offset?`, `limit?` | Inspect device/connector I/O elements and existing bindings; continue with `nextOffset`. |
 | `modbus_mapping_set` | `path`, `deviceId`, `parameterId`, `connectorId?`, `elements`, `expectedVariable`, `variable` | Bind an IEC variable or clear a binding. |
-| `protocol_devices`, `protocol_device_delete` | List: no required arguments. Delete: `path`, `deviceId`, `includeChildren?`. | Inspect or remove Modbus devices/adapters and WAGO configurators. |
-| `telecontrol_update` | `controllerPath`, `path`, `revision`, `properties` | Set selected WAGO scalar properties on an existing node. |
-| `telecontrol_delete` | `controllerPath`, `path`, `revision`, `includeChildren?` | Delete a WAGO point, group or station. |
-| `telecontrol_node` | `controllerPath`, `path?` or `nodeId?`, `childType?` | Lists children and candidate creation paths; previews a child type's scalar property defaults. |
-| `telecontrol_create` | `controllerPath`, `path`, `properties?` | Appends a [WAGO configurator node](../../guides/telecontrol/) and verifies it after reopening the project. On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
+| `protocol_devices`, `protocol_device_delete` | List: no required arguments. Delete: `path`, `deviceId`, `includeChildren?`. | Inspect or remove Modbus devices/adapters, DNP3 ETH device helpers, and WAGO and CODESYS Telecontrol configurators. |
+| `protocol_device_create` | `name`, `parentPath`, `kind`, `version` | Adds a Modbus device, a `dnp3-eth-helper` or a `codesys-telecontrol` configurator ([IEC 104 and DNP3](../../guides/iec104-dnp3/)) and saves. |
+| `telecontrol_update` | `controllerPath`, `path`, `revision`, `properties?`, `variables?` | Set scalar properties on an existing WAGO or CODESYS node; for CODESYS also map or unmap PLC variables. |
+| `telecontrol_delete` | `controllerPath`, `path`, `revision`, `includeChildren?` | Delete a WAGO or CODESYS Telecontrol point, group or station. |
+| `telecontrol_generate` | `controllerPath` | CODESYS IEC 104 only: runs the configurator check and Generate code, re-creates the `SysTelecontrol` task and saves ([details](../../guides/iec104-dnp3/#generate-code)). Run `compile` afterwards. |
+| `telecontrol_node` | `controllerPath`, `path?` or `nodeId?`, `childType?` | Lists children and candidate creation paths; previews a child type's scalar property defaults. For CODESYS also returns `variables` (and `childVariables`). |
+| `telecontrol_create` | `controllerPath`, `path`, `properties?`, `variables?` | Appends a [WAGO](../../guides/telecontrol/) or [CODESYS IEC 104](../../guides/iec104-dnp3/) configurator node and verifies it after reopening the project. On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | `dut_create` | `name`, `fields`, `baseType?`, `parentPath?` | Creates a STRUCT. |
 | `enum_create` | `name`, `values` (e.g. `["Idle := 3", "Busy"]`), `baseType?`, `parentPath?` | Creates an ENUM. |
 | `system_event_update` | `event`, `function?`, `active?`, `remove?`, `createFunction?` (default true), `parentPath?`, `application?` | Adds, changes or removes the handler of one System Event and saves the project. A missing function is created with the event's interface; the target's event libraries are referenced when missing. See [System Events](/guides/system-events/). |

@@ -22,7 +22,14 @@ DEVICES = {
     u"serial-client": (90, u"0000 0002"),
     u"serial-remote-server": (91, u"0000 0001"),
     u"serial-local-server": (94, u"0000 0001"),
+    # CODESYS DNP3 SL: the Ethernet helper below an Ethernet adapter. Outstations and points
+    # are configured in ST through the DNP3 library.
+    u"dnp3-eth-helper": (114, u"0000 0001"),
+    # CODESYS Telecontrol Configurator: IEC 60870-5-104 server below a controller.
+    u"codesys-telecontrol": (33001, u"108F 0002"),
 }
+TELECONTROL = ((33001, u"108F 0002"), (33002, u"108F 0003"))
+ETHERNET = (110, u"0000 0002")
 
 
 def protocol_devices(project):
@@ -46,6 +53,46 @@ def protocol_devices(project):
     return found
 
 
+def identity(node):
+    ident = node.get_device_identification()
+    return ident.type, ident.id
+
+
+def check_parent(project, parent, kind):
+    if kind == u"dnp3-eth-helper" and identity(parent) != ETHERNET:
+        raise ValueError("A DNP3 ETH device helper belongs below an Ethernet adapter (kind ethernet).")
+    if kind == u"codesys-telecontrol":
+        if not any(object_name(c) == u"Plc Logic" for c in parent.get_children(False)):
+            raise ValueError("A Telecontrol Configurator belongs directly below the controller.")
+        if any(getattr(c, "is_device", False) and identity(c) in TELECONTROL for c in parent.get_children(False)):
+            raise ValueError("This controller already has a Telecontrol Configurator.")
+
+
+def initialize(project, child, kind):
+    if kind != u"codesys-telecontrol":
+        return
+    import System
+    from telecontrol_storage import empty_codesys_description, initialize_codesys_description
+    core = next((a for a in System.AppDomain.CurrentDomain.GetAssemblies()
+                 if a.GetName().Name == "TelecontrolStore.Core"), None)
+    if core is None:
+        raise RuntimeError("The CODESYS Telecontrol plug-in is not loaded in this profile.")
+    manager = core.GetType("Telecontrol.Core.Data.CDataManager")
+    version = manager.GetField("C_PRG_VERSION").GetValue(None)
+    program = manager.GetField("C_PRG_GUID").GetValue(None)
+    initialize_codesys_description(project, child, empty_codesys_description(version, program))
+
+
+def verify_configurator(request, controller_path):
+    """Reopen so the plug-in replaces any model it still holds for this controller."""
+    from telecontrol_model import configuration
+    Application().OpenProject(request["projectPath"]).Object.close()
+    project = Application().OpenProject(request["projectPath"])
+    model, _ = configuration(project, controller_path)
+    if model.ConfigurationNode is None:
+        raise RuntimeError("The CODESYS Telecontrol plug-in did not load the new configuration.")
+
+
 def handler(request):
     project = Application().OpenProject(mcp_io.require(request, "projectPath"))
     if request.get("action") in ("list", "delete"):
@@ -57,7 +104,8 @@ def handler(request):
         if len(matches) != 1:
             raise ValueError("No matching protocol device at this path and GUID.")
         device = matches[0]
-        if (device["hasChildren"] or device["kind"] == "wago-telecontrol") and not request.get("includeChildren"):
+        configurator = device["kind"] in ("wago-telecontrol", "codesys-telecontrol")
+        if (device["hasChildren"] or configurator) and not request.get("includeChildren"):
             raise ValueError("Specify includeChildren to delete the device and its contents.")
         target = project.ResolveParent(path)
         if str(target.guid) != device["id"]:
@@ -66,6 +114,9 @@ def handler(request):
         if any(d["id"] == device["id"] for d in protocol_devices(project)):
             raise RuntimeError("CODESYS did not remove the device.")
         project.Save()
+        if configurator:
+            # The Telecontrol plug-ins keep the model per controller in memory; reload it.
+            project.Object.close()
         return dict(device, deleted=True, saved=True)
     kind = mcp_io.require(request, "kind")
     device_type, device_id = DEVICES[kind]
@@ -77,13 +128,17 @@ def handler(request):
         raise ValueError("Parent must be a device: " + parent_path)
     if any(object_name(child).lower() == name.lower() for child in parent.get_children(False)):
         raise ValueError("Name already exists under " + parent_path + ": " + name)
+    check_parent(project, parent, kind)
 
     parent.add(name, device_type, device_id, version)
     child = project.ResolveParent(parent_path + u"/" + name)
     ident = child.get_device_identification()
     if (ident.type, ident.id, str(ident.version)) != (device_type, device_id, version):
         raise ValueError("CODESYS did not add the requested device identification.")
+    initialize(project, child, kind)
     project.Save()
+    if kind == u"codesys-telecontrol":
+        verify_configurator(request, parent_path)
     return {"path": parent_path + u"/" + name, "kind": kind, "version": version,
             "created": True, "saved": True}
 

@@ -11,4 +11,7 @@ public sealed class TelecontrolCreateRequest
     public string Path { get; set; } = string.Empty;
 
     public Dictionary<string, string>? Properties { get; set; }
+
+    /// <summary>CODESYS Telecontrol only: PLC variable per mapping property, e.g. IEC754 → GVL.rValue.</summary>
+    public Dictionary<string, string>? Variables { get; set; }
 }

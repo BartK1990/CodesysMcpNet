@@ -11,7 +11,30 @@ public class TelecontrolTargetRequest
 
 public sealed class TelecontrolUpdateRequest : TelecontrolTargetRequest
 {
-    [Required] public Dictionary<string, string> Properties { get; set; } = new();
+    public Dictionary<string, string>? Properties { get; set; }
+
+    /// <summary>CODESYS Telecontrol only: PLC variable per mapping property; "" removes the mapping.</summary>
+    public Dictionary<string, string>? Variables { get; set; }
+}
+
+public sealed class TelecontrolGenerateRequest
+{
+    [Required] public string ControllerPath { get; set; } = string.Empty;
+}
+
+public sealed class ProtocolDeviceCreateRequest
+{
+    [Required, RegularExpression(@"[A-Za-z_][A-Za-z0-9_]*")]
+    public string Name { get; set; } = string.Empty;
+
+    [Required]
+    public string ParentPath { get; set; } = string.Empty;
+
+    [Required, RegularExpression("ethernet|serial-com|tcp-client|tcp-remote-server|tcp-local-server|serial-client|serial-remote-server|serial-local-server|dnp3-eth-helper|codesys-telecontrol")]
+    public string Kind { get; set; } = string.Empty;
+
+    [Required, RegularExpression(@"\d+\.\d+\.\d+\.\d+")]
+    public string Version { get; set; } = string.Empty;
 }
 
 public sealed class TelecontrolDeleteRequest : TelecontrolTargetRequest
