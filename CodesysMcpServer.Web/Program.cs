@@ -383,6 +383,24 @@ app.MapGet("/telecontrol/node", (string controllerPath, Guid? nodeId, string? pa
     .WithTags("Read")
     .WithSummary("Read a WAGO configurator node, its children and supported child types.");
 
+app.MapPost("/telecontrol/update", (TelecontrolUpdateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.UpdateTelecontrolAsync(request, project, token), ct)).WithTags("Update");
+app.MapPost("/telecontrol/delete", (TelecontrolDeleteRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.DeleteTelecontrolAsync(request, project, token), ct)).WithTags("Delete");
+app.MapGet("/protocol/devices", (string? project, CancellationToken ct) =>
+        RunAsync(token => ops.ProtocolDevicesAsync(project, token), ct)).WithTags("Read");
+app.MapPost("/protocol/device/delete", (ProtocolDeviceDeleteRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.DeleteProtocolDeviceAsync(request, project, token), ct)).WithTags("Delete");
+
+app.MapGet("/modbus/channels", (string path, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.ModbusChannelsAsync(path, project, token), ct)).WithTags("Read");
+app.MapPost("/modbus/channel/write", (ModbusChannelRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.WriteModbusChannelAsync(request, project, token), ct)).WithTags("Update");
+app.MapGet("/modbus/mappings", (string path, int? offset, int? limit, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.ModbusMappingsAsync(path, offset ?? 0, limit ?? 500, project, token), ct)).WithTags("Read");
+app.MapPost("/modbus/mapping/set", (ModbusMappingRequest request, string? project, CancellationToken ct) =>
+        RunAsync(token => ops.SetModbusMappingAsync(request, project, token), ct)).WithTags("Update");
+
 app.MapGet("/tasks", (string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.GetTaskConfigurationAsync(project, ct2), ct))
     .WithName("GetTaskConfiguration")

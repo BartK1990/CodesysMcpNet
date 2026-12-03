@@ -132,6 +132,11 @@ Every operation below acts on the default project configured on the
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
 | POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
+| GET | `/modbus/channels`, `/modbus/mappings` | `path` — inspect polling channels or I/O variable mappings. |
+| POST | `/modbus/channel/write`, `/modbus/mapping/set` | [Edit/remove channels and assign or clear register bindings](docs/src/content/docs/guides/modbus.md). |
+| GET | `/protocol/devices` | List Modbus devices, adapters and WAGO configurators with their GUIDs. |
+| POST | `/protocol/device/delete` | `{ path, deviceId, includeChildren? }` |
+| POST | `/telecontrol/update`, `/telecontrol/delete` | [Edit or remove a WAGO point, group or station](docs/src/content/docs/guides/telecontrol.md) using the revision from `/telecontrol/node`. |
 | GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`, `childType` — inspect nodes and preview child defaults. |
 | POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [append a WAGO station, group or point](docs/src/content/docs/guides/telecontrol.md). On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
@@ -185,6 +190,10 @@ REST routes:
 | `object_delete` | `POST /object/delete` |
 | `gvl_create` | `POST /gvl/create` |
 | `modbus_create` | `POST /modbus/create` |
+| `modbus_channels`, `modbus_channel_write` | `GET /modbus/channels`, `POST /modbus/channel/write` |
+| `modbus_mappings`, `modbus_mapping_set` | `GET /modbus/mappings`, `POST /modbus/mapping/set` |
+| `protocol_devices`, `protocol_device_delete` | `GET /protocol/devices`, `POST /protocol/device/delete` |
+| `telecontrol_update`, `telecontrol_delete` | `POST /telecontrol/update`, `POST /telecontrol/delete` |
 | `telecontrol_node` | `GET /telecontrol/node` |
 | `telecontrol_create` | `POST /telecontrol/create` |
 | `dut_create` | `POST /dut/create` |

@@ -42,6 +42,13 @@ Python traceback).
 | `object_delete` | `path` | Deletes a POU, interface, member, GVL, DUT or enum including children and saves. Requires the exact project-relative path; references remain. |
 | `gvl_create` | `name`, `parentPath?`, `variables?` | Creates a global variable list. |
 | `modbus_create` | `name`, `parentPath`, `kind`, `version` | Adds a [Modbus device or adapter](../../guides/modbus/) with default parameters and saves. |
+| `modbus_channels` | `path` | Inspect a remote server's cyclic/application polling channels, IDs and revision. |
+| `modbus_channel_write` | `path`, `action`, `revision`, `channelId?`, `channel?`, `resetMappings?` | Create, update or delete one polling channel. |
+| `modbus_mappings` | `path`, `offset?`, `limit?` | Inspect device/connector I/O elements and existing bindings; continue with `nextOffset`. |
+| `modbus_mapping_set` | `path`, `deviceId`, `parameterId`, `connectorId?`, `elements`, `expectedVariable`, `variable` | Bind an IEC variable or clear a binding. |
+| `protocol_devices`, `protocol_device_delete` | List: no required arguments. Delete: `path`, `deviceId`, `includeChildren?`. | Inspect or remove Modbus devices/adapters and WAGO configurators. |
+| `telecontrol_update` | `controllerPath`, `path`, `revision`, `properties` | Set selected WAGO scalar properties on an existing node. |
+| `telecontrol_delete` | `controllerPath`, `path`, `revision`, `includeChildren?` | Delete a WAGO point, group or station. |
 | `telecontrol_node` | `controllerPath`, `path?` or `nodeId?`, `childType?` | Lists children and candidate creation paths; previews a child type's scalar property defaults. |
 | `telecontrol_create` | `controllerPath`, `path`, `properties?` | Appends a [WAGO configurator node](../../guides/telecontrol/) and verifies it after reopening the project. On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | `dut_create` | `name`, `fields`, `baseType?`, `parentPath?` | Creates a STRUCT. |

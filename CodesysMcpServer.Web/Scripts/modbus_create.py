@@ -25,13 +25,53 @@ DEVICES = {
 }
 
 
+def protocol_devices(project):
+    kinds = dict((ident, kind) for kind, ident in DEVICES.items())
+    kinds[(33002, u"108F 0003")] = u"wago-telecontrol"
+    found = []
+
+    def visit(parent, prefix):
+        for node in parent.get_children(False):
+            if not getattr(node, "is_device", False):
+                continue
+            path = prefix + object_name(node)
+            ident = node.get_device_identification()
+            kind = kinds.get((ident.type, ident.id))
+            if kind:
+                found.append({"path": path, "id": str(node.guid), "kind": kind,
+                              "hasChildren": bool(list(node.get_children(False)))})
+            visit(node, path + u"/")
+
+    visit(project.Object, u"")
+    return found
+
+
 def handler(request):
+    project = Application().OpenProject(mcp_io.require(request, "projectPath"))
+    if request.get("action") in ("list", "delete"):
+        devices = protocol_devices(project)
+        if request["action"] == "list":
+            return {"devices": devices}
+        path = mcp_io.require(request, "path")
+        matches = [d for d in devices if d["path"] == path and d["id"] == request["deviceId"]]
+        if len(matches) != 1:
+            raise ValueError("No matching protocol device at this path and GUID.")
+        device = matches[0]
+        if (device["hasChildren"] or device["kind"] == "wago-telecontrol") and not request.get("includeChildren"):
+            raise ValueError("Specify includeChildren to delete the device and its contents.")
+        target = project.ResolveParent(path)
+        if str(target.guid) != device["id"]:
+            raise ValueError("Ambiguous device path.")
+        target.remove()
+        if any(d["id"] == device["id"] for d in protocol_devices(project)):
+            raise RuntimeError("CODESYS did not remove the device.")
+        project.Save()
+        return dict(device, deleted=True, saved=True)
     kind = mcp_io.require(request, "kind")
     device_type, device_id = DEVICES[kind]
     name = mcp_io.require(request, "name")
     version = mcp_io.require(request, "version")
     parent_path = mcp_io.require(request, "parentPath")
-    project = Application().OpenProject(mcp_io.require(request, "projectPath"))
     parent = project.ResolveParent(parent_path)
     if not getattr(parent, "is_device", False):
         raise ValueError("Parent must be a device: " + parent_path)
