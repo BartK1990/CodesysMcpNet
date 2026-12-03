@@ -67,6 +67,25 @@ The tool creates engineering objects. Configure or review PLC variable mappings,
 protocol addresses and required child objects, then use the configurator's
 **Check** and **Generate code** commands before deployment.
 
+## Edit and remove nodes
+
+To **edit or remove** a node, first read it with `telecontrol_node`. Use its
+`path` and `revision` (a fingerprint of the stored configuration) in
+`telecontrol_update` or `telecontrol_delete`. `propertyValues` contains the
+current scalar values. An update takes a `properties` object, for example
+`{"DatapointName":"MainBreakerClosed"}`; omitted fields stay unchanged.
+Re-read after an edit, since the revision changes. Deletion of a nonempty
+station or group requires `includeChildren: true`. `canDelete` reports whether
+WAGO allows individual removal. For example, the IEC 61850 client model can
+mark a `DataAttribute` non-deletable even when it is editable. Manage those
+points in their IEC 61850 model. Re-read siblings after deletion because their indices may shift.
+The server saves and verifies the change after reopening the project.
+
+To remove the entire configurator device, use `protocol_devices`, then
+`protocol_device_delete` with its exact `path`, its `id` as `deviceId`, and
+`includeChildren: true`. Generated PLC code and external references are not
+automatically removed.
+
 ## Bulk interchange
 
 `telecontrol_node` is read-only. For bulk engineering, WAGO documents different

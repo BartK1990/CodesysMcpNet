@@ -303,7 +303,7 @@ def test_telecontrol_append():
     import gzip
     import io
     import xml.etree.ElementTree as ET
-    from telecontrol_storage import append_node, parse_path
+    from telecontrol_storage import append_node, edit_node, parse_path
 
     print("WAGO Telecontrol append")
     xml = (u'<WAGOTLC_ProjectDescription Version="1.6.9.0"><CConfiguration>'
@@ -332,6 +332,21 @@ def test_telecontrol_append():
     else:
         duplicate_rejected = False
     check("same path cannot be appended twice", duplicate_rejected, True)
+    edited = edit_node(changed, path, u"test-id", {u"Description": u"Edited"}, False)
+    deleted = edit_node(edited, path, u"test-id", {}, True)
+    compressed = ET.fromstring(deleted).findtext("Compressed")
+    with gzip.GzipFile(fileobj=io.BytesIO(base64.b64decode(compressed))) as source:
+        restored = ET.fromstring(source.read())
+    check("only the chosen node was deleted", ET.tostring(restored), ET.tostring(ET.fromstring(xml)))
+    # A reference in another node must prevent removing the referenced subtree.
+    linked = append_node(edited, parse_path(u"CServerDNP3[1]"), {u"Reference": u"test-id"}, u"other-id")
+    try:
+        edit_node(linked, parse_path(u"CServerDNP3[0]"), u"server", {}, True)
+    except ValueError:
+        referenced_rejected = True
+    else:
+        referenced_rejected = False
+    check("reference outside deleted subtree rejected", referenced_rejected, True)
 
 
 def main():

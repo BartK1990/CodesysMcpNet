@@ -4,6 +4,7 @@ from __future__ import print_function
 
 import base64
 import gzip
+import hashlib
 import io
 import re
 from xml.dom import minidom
@@ -27,7 +28,11 @@ def elements(node, tag):
     return [child for child in node.childNodes if child.nodeName == tag]
 
 
-def append_node(original, parts, values, object_id):
+def revision(original):
+    return hashlib.sha256(original.encode("utf-8")).hexdigest()
+
+
+def modify_node(original, parts, change):
     wrapper = minidom.parseString(original.encode("utf-8")).documentElement
     compressed = elements(wrapper, "Compressed")
     if wrapper.tagName != DESCRIPTION or len(compressed) != 1:
@@ -51,15 +56,7 @@ def append_node(original, parts, values, object_id):
             raise ValueError("Stored configuration and WAGO node hierarchy differ.")
         parent = siblings[index]
     kind, index = parts[-1]
-    if len(elements(parent, kind)) != index:
-        raise ValueError("Stored child count has changed.")
-    node = doc.createElement(kind)
-    parent.appendChild(node)
-    for key, value in [(u"ObjectID", object_id)] + sorted(values.items()):
-        prop = doc.createElement("Property")
-        prop.setAttribute("Name", key)
-        prop.setAttribute("Val", value)
-        node.appendChild(prop)
+    change(parent, kind, index)
     xml = doc.toxml(encoding="utf-8")
     # DOM accepts control characters in attributes; the WAGO XML reader does not.
     minidom.parseString(xml)
@@ -74,22 +71,74 @@ def append_node(original, parts, values, object_id):
     return wrapper.toxml()
 
 
-def replace_description(project, device, transform):
-    import System
-    from System.Reflection import BindingFlags
+def set_values(node, values):
+    for key, value in values:
+        props = [p for p in elements(node, "Property") if p.getAttribute("Name") == key]
+        if len(props) > 1:
+            raise ValueError("Ambiguous stored property: " + key)
+        if props:
+            prop = props[0]
+        else:
+            prop = node.ownerDocument.createElement("Property")
+            prop.setAttribute("Name", key)
+            node.appendChild(prop)
+        prop.setAttribute("Val", value)
 
-    assemblies = dict((a.GetName().Name, a) for a in System.AppDomain.CurrentDomain.GetAssemblies())
-    env = assemblies["TaskConfigObject.plugin"].GetType("_3S.CoDeSys.TaskConfigObject.APEnvironment")
-    flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
-    manager = env.GetProperty("ObjectMgr", flags).GetValue(None, None)
+
+def append_node(original, parts, values, object_id):
+    def append(parent, kind, index):
+        if len(elements(parent, kind)) != index:
+            raise ValueError("Stored child count has changed.")
+        node = parent.ownerDocument.createElement(kind)
+        parent.appendChild(node)
+        set_values(node, [(u"ObjectID", object_id)] + sorted(values.items()))
+    return modify_node(original, parts, append)
+
+
+def edit_node(original, parts, object_id, values, delete):
+    def edit(parent, kind, index):
+        node = elements(parent, kind)[index]
+        ids = [p.getAttribute("Val") for p in elements(node, "Property")
+               if p.getAttribute("Name") == "ObjectID" and p.getAttribute("Val")]
+        if ids and ids[0].strip("{}").lower() != object_id.lower():
+            raise ValueError("Stored node identity differs from the selected WAGO node.")
+        if delete:
+            parent.removeChild(node)
+            remaining = node.ownerDocument.documentElement.toxml().lower()
+            for prop in node.getElementsByTagName("Property"):
+                key = prop.getAttribute("Val").strip("{}").lower()
+                if prop.getAttribute("Name") == "ObjectID" and key and key in remaining:
+                    raise ValueError("The node or one of its children is referenced elsewhere in the configuration.")
+        else:
+            set_values(node, sorted(values.items()))
+    return modify_node(original, parts, edit)
+
+
+def description_item(meta):
+    items = meta.Object.Connectors.GetById(0).CustomItems
+    matches = [(i, item) for i, item in enumerate(items) if item.Name == DESCRIPTION]
+    if len(matches) != 1:
+        raise ValueError("Save the WAGO configuration in the IDE first; expected one project description.")
+    return items, matches[0]
+
+
+def current_revision(project, device):
+    from codesys_api import object_manager
+    meta = object_manager().GetObjectToRead(project.Object.handle, device.guid)
+    items = meta.Object.Connectors.GetById(0).CustomItems
+    for item in items:
+        if item.Name == DESCRIPTION:
+            return revision(item.Data)
+    return None
+
+
+def replace_description(project, device, transform):
+    from codesys_api import object_manager
+    manager = object_manager()
     meta = manager.GetObjectToModify(project.Object.handle, device.guid)
     stored = False
     try:
-        items = meta.Object.Connectors.GetById(0).CustomItems
-        matches = [(i, item) for i, item in enumerate(items) if item.Name == DESCRIPTION]
-        if len(matches) != 1:
-            raise ValueError("Save the WAGO configuration in the IDE first; expected one project description.")
-        index, item = matches[0]
+        items, (index, item) = description_item(meta)
         original = item.Data
         updated = transform(original)
         items.Remove(item)

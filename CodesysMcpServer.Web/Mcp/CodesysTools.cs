@@ -94,11 +94,57 @@ public sealed class CodesysTools
         Run(() => _ops.CreateTelecontrolNodeAsync(request, project, ct));
 
     [McpServerTool(Name = "telecontrol_node")]
-    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults." + SampledValuesNote)]
+    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. propertyValues and revision support telecontrol_update/delete. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults." + SampledValuesNote)]
     public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
         [Description(ProjectDescription)] string? project = null, string? path = null, string? childType = null,
         CancellationToken ct = default) =>
         Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct));
+
+    [McpServerTool(Name = "telecontrol_update")]
+    [Description("Edit scalar properties on an existing WAGO station, group or point by controllerPath, path and revision from telecontrol_node. Saves and verifies after reopening.")]
+    public Task<JsonElement> TelecontrolUpdateAsync(TelecontrolUpdateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.UpdateTelecontrolAsync(request, project, ct));
+
+    [McpServerTool(Name = "telecontrol_delete", Destructive = true)]
+    [Description("Remove an existing WAGO point, group or station by controllerPath, path and revision from telecontrol_node. Set includeChildren to delete a subtree. Saves and verifies after reopening.")]
+    public Task<JsonElement> TelecontrolDeleteAsync(TelecontrolDeleteRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.DeleteTelecontrolAsync(request, project, ct));
+
+    [McpServerTool(Name = "protocol_devices")]
+    [Description("List CODESYS Modbus devices, their bus adapters and WAGO Telecontrol configurators with exact path, id and kind.")]
+    public Task<JsonElement> ProtocolDevicesAsync([Description(ProjectDescription)] string? project = null,
+        CancellationToken ct = default) => Run(() => _ops.ProtocolDevicesAsync(project, ct));
+
+    [McpServerTool(Name = "protocol_device_delete", Destructive = true)]
+    [Description("Delete a listed protocol device by exact path and deviceId (protocol_devices.id). includeChildren is required for subtrees or an entire WAGO configurator. Related code references are not rewritten.")]
+    public Task<JsonElement> ProtocolDeviceDeleteAsync(ProtocolDeviceDeleteRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.DeleteProtocolDeviceAsync(request, project, ct));
+
+    [McpServerTool(Name = "modbus_channels")]
+    [Description("Inspect polling channels of a TCP or serial remote server under a Modbus client. Returns channel IDs, function codes, address ranges, cycle times and a revision for modbus_channel_write.")]
+    public Task<JsonElement> ModbusChannelsAsync(string path, [Description(ProjectDescription)] string? project = null,
+        CancellationToken ct = default) => Run(() => _ops.ModbusChannelsAsync(path, project, ct));
+
+    [McpServerTool(Name = "modbus_channel_write", Destructive = true)]
+    [Description("Create, update or delete a remote server polling channel offline. Supply action, path and revision from modbus_channels, plus channelId for update/delete. channel contains fields to set on create/update. Changing function code or register count requires resetMappings=true and recreates that channel's I/O.")]
+    public Task<JsonElement> ModbusChannelWriteAsync(ModbusChannelRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.WriteModbusChannelAsync(request, project, ct));
+
+    [McpServerTool(Name = "modbus_mappings")]
+    [Description("List mappable I/O elements on a Modbus local or remote server by device path. Returns deviceId and the connectorId, parameterId, elements and current variable for each entry. Pass nextOffset as offset for the next page.")]
+    public Task<JsonElement> ModbusMappingsAsync(string path, int offset = 0, int limit = 500,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.ModbusMappingsAsync(path, offset, limit, project, ct));
+
+    [McpServerTool(Name = "modbus_mapping_set", Destructive = true)]
+    [Description("Assign, replace or remove one Modbus I/O variable mapping. Copy device and element identifiers from modbus_mappings. Pass expectedVariable as currently listed; an empty variable clears the binding without deleting the channel.")]
+    public Task<JsonElement> ModbusMappingSetAsync(ModbusMappingRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.SetModbusMappingAsync(request, project, ct));
 
     [McpServerTool(Name = "task_config")]
     [Description("Task configuration of every application: per task its kind (Cyclic/Event/Status/Freewheeling/External), priority, interval (also normalized to ms), event variable or external event, watchdog, and the POUs it calls, in call order; duplicatePous lists POUs the task calls more than once (each call runs the POU again in the same cycle). Per task configuration also systemEvents (configured System Event handlers: event, function, active, parameterType) and availableSystemEvents (the events the target offers; set handlers with system_event_update). Only the POUs attached directly to the task are listed, not what they call in turn. Acts on the default project unless project names another configured one.")]

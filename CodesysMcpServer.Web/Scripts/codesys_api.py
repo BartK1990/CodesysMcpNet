@@ -2556,6 +2556,19 @@ def _event_info(event, configured):
     return info
 
 
+def object_manager():
+    import System
+    from System.Reflection import BindingFlags
+
+    plugin = next((a for a in System.AppDomain.CurrentDomain.GetAssemblies()
+                   if a.GetName().Name == "TaskConfigObject.plugin"), None)
+    if plugin is None:
+        raise RuntimeError("The CODESYS object manager is unavailable in this profile.")
+    env = plugin.GetType("_3S.CoDeSys.TaskConfigObject.APEnvironment")
+    flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
+    return env.GetProperty("ObjectMgr", flags).GetValue(None, None)
+
+
 class SystemEvents(object):
     """The System Events of one task configuration, through the TaskConfig plugin's object model."""
 

@@ -188,6 +188,58 @@ public sealed class CodesysOperations
             projectPath => new { projectPath, request.ControllerPath, createPath = request.Path, request.Properties }, ct);
     }
 
+    public Task<JsonElement> UpdateTelecontrolAsync(TelecontrolUpdateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("telecontrol_node.py", project, projectPath => new
+            { projectPath, action = "update", request.ControllerPath, request.Path, request.Revision, request.Properties }, ct);
+    }
+
+    public Task<JsonElement> DeleteTelecontrolAsync(TelecontrolDeleteRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("telecontrol_node.py", project, projectPath => new
+            { projectPath, action = "delete", request.ControllerPath, request.Path, request.Revision, request.IncludeChildren }, ct);
+    }
+
+    public Task<JsonElement> ProtocolDevicesAsync(string? project, CancellationToken ct) =>
+        RunAsync("modbus_create.py", project, projectPath => new { projectPath, action = "list" }, ct);
+
+    public Task<JsonElement> DeleteProtocolDeviceAsync(ProtocolDeviceDeleteRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("modbus_create.py", project, projectPath => new
+            { projectPath, action = "delete", request.Path, request.DeviceId, request.IncludeChildren }, ct);
+    }
+
+    public Task<JsonElement> ModbusChannelsAsync(string path, string? project, CancellationToken ct) =>
+        RunAsync("modbus_channels.py", project, projectPath => new { projectPath, path }, ct);
+
+    public Task<JsonElement> WriteModbusChannelAsync(ModbusChannelRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        if ((request.Action == "create") != (request.ChannelId is null))
+            throw new CodesysValidationException("Supply channelId for update or delete only.");
+        if ((request.Action == "delete") != (request.Channel is null))
+            throw new CodesysValidationException("Supply channel fields for create or update only.");
+        return RunAsync("modbus_channels.py", project, projectPath => new
+            { projectPath, request.Path, request.Action, request.Revision, request.ChannelId, request.Channel, request.ResetMappings }, ct);
+    }
+
+    public Task<JsonElement> ModbusMappingsAsync(string path, int offset, int limit, string? project, CancellationToken ct)
+    {
+        if (offset < 0 || limit is < 1 or > 5000)
+            throw new CodesysValidationException("offset must be non-negative and limit must be between 1 and 5000.");
+        return RunAsync("modbus_mapping.py", project, projectPath => new { projectPath, path, offset, limit }, ct);
+    }
+
+    public Task<JsonElement> SetModbusMappingAsync(ModbusMappingRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("modbus_mapping.py", project, projectPath => new { projectPath, action = "set",
+            request.Path, request.DeviceId, request.ConnectorId, request.ParameterId, request.Elements, request.Variable, request.ExpectedVariable }, ct);
+    }
+
     public Task<JsonElement> GetTaskConfigurationAsync(string? project, CancellationToken ct) =>
         RunAsync("task_config.py", project, projectPath => new { projectPath }, ct);
 
