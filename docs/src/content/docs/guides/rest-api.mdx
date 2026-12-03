@@ -43,11 +43,13 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/modbus/channel/write` | `{ path, action, revision, channelId?, channel?, resetMappings? }` |
 | POST | `/modbus/mapping/set` | `{ path, deviceId, connectorId?, parameterId, elements, expectedVariable, variable }` |
 | GET | `/protocol/devices` | List supported devices and their GUIDs. |
+| POST | `/protocol/device/create` | `{ name, parentPath, kind, version }` — Modbus kinds, `dnp3-eth-helper`, `codesys-telecontrol` ([IEC 104 and DNP3](../iec104-dnp3/)). |
 | POST | `/protocol/device/delete` | `{ path, deviceId, includeChildren? }` |
-| POST | `/telecontrol/update` | `{ controllerPath, path, revision, properties }` |
+| POST | `/telecontrol/update` | `{ controllerPath, path, revision, properties?, variables? }` |
 | POST | `/telecontrol/delete` | `{ controllerPath, path, revision, includeChildren? }` |
+| POST | `/telecontrol/generate` | `{ controllerPath }` — CODESYS IEC 104 only: check and Generate code, then save ([details](../iec104-dnp3/#generate-code)). |
 | GET | `/telecontrol/node` | `controllerPath`, optional `path` or `nodeId`; optional `childType` to preview defaults. |
-| POST | `/telecontrol/create` | `{ controllerPath, path, properties? }` — [create a WAGO Telecontrol node](../telecontrol/). On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
+| POST | `/telecontrol/create` | `{ controllerPath, path, properties?, variables? }` — create a [WAGO](../telecontrol/) or [CODESYS IEC 104](../iec104-dnp3/) Telecontrol node. On 1.6.9.0, do not create `CIEC61850SV_Subscriber`: headless reopen can time out. |
 | POST | `/dut/create`    | `{ name, fields: [{name,type,initialValue?,comment?}], baseType?, parentPath? }` |
 | POST | `/enum/create`   | `{ name, values: ["Idle := 3","Busy"], baseType?, parentPath? }` |
 | POST | `/compile`       | `{ clean?, saveAfterCompile? }` |

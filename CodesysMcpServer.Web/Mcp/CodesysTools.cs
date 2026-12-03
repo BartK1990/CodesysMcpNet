@@ -88,37 +88,49 @@ public sealed class CodesysTools
     private const string SampledValuesNote = " On WAGO Telecontrol 1.6.9.0, do not create the IEC 61850 Sampled Values subscriber (CIEC61850SV_Subscriber), even if nextPaths lists it: saving can leave the project unable to reopen in headless CODESYS.";
 
     [McpServerTool(Name = "telecontrol_create")]
-    [Description("Append one WAGO Telecontrol station, group or point under a configured controller (offline). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0], and optional WAGO scalar properties by name. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code." + SampledValuesNote)]
+    [Description("Append one station, group or point to the Telecontrol configuration of a controller (offline): the WAGO Telecontrol Configurator (DNP3, IEC 60870-5, IEC 61850) or the CODESYS Telecontrol Configurator (IEC 60870-5-104 server for CODESYS runtimes). Use a path from telecontrol_node.nextPaths, e.g. CServerDNP3[0] or CIEC60870S_Server[0]/CIEC60870S_ASDULayer[0]/CIEC60870S_Grp_M_ME[0]/CIEC60870S_Obj_M_ME[1], and optional scalar properties by name. CODESYS only: variables maps a point's variable properties (telecontrol_node childVariables, e.g. IEC754) to existing PLC variables such as GVL.rValue. Existing paths are rejected. Saves and reopens the project. Does not generate or download PLC code; run the configurator's Generate code in the IDE afterwards." + SampledValuesNote)]
     public Task<JsonElement> TelecontrolCreateAsync(TelecontrolCreateRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.CreateTelecontrolNodeAsync(request, project, ct));
 
     [McpServerTool(Name = "telecontrol_node")]
-    [Description("Inspect a WAGO controller's Telecontrol configuration. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. propertyValues and revision support telecontrol_update/delete. nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults." + SampledValuesNote)]
+    [Description("Inspect a controller's Telecontrol configuration: WAGO Telecontrol Configurator or CODESYS Telecontrol Configurator (IEC 60870-5-104 server); configurator says which. Omit path and nodeId for Configuration. Pass a child's path across sessions, or its ID within the current session. propertyValues and revision support telecontrol_update/delete; for CODESYS, variables lists each PLC variable mapping (variable, dataType, direction). nextPaths gives candidate paths for telecontrol_create; specify an allowed childType to preview its scalar property names and defaults (and, for CODESYS, childVariables)." + SampledValuesNote)]
     public Task<JsonElement> TelecontrolNodeAsync(string controllerPath, Guid? nodeId = null,
         [Description(ProjectDescription)] string? project = null, string? path = null, string? childType = null,
         CancellationToken ct = default) =>
         Run(() => _ops.GetTelecontrolNodeAsync(controllerPath, nodeId, path, childType, project, ct));
 
     [McpServerTool(Name = "telecontrol_update")]
-    [Description("Edit scalar properties on an existing WAGO station, group or point by controllerPath, path and revision from telecontrol_node. Saves and verifies after reopening.")]
+    [Description("Edit scalar properties on an existing WAGO or CODESYS Telecontrol station, group or point by controllerPath, path and revision from telecontrol_node. CODESYS only: variables sets PLC variable mappings by property name (\"\" removes one). Saves and verifies after reopening.")]
     public Task<JsonElement> TelecontrolUpdateAsync(TelecontrolUpdateRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.UpdateTelecontrolAsync(request, project, ct));
 
+    [McpServerTool(Name = "telecontrol_generate")]
+    [Description("CODESYS Telecontrol (IEC 60870-5-104 server for CODESYS runtimes) only, not WAGO: run the configurator's plausibility check and Generate code for the controller at controllerPath, then save. Regenerates the IEC60870 Server folder (fbIEC60870_Server1 with one TC.fb87s_InfOb instance and variable assignment per point), GVSysTC, prgTC_Main and the SysTelecontrol task (re-created from TaskInterval/TaskPriority); manual edits there are lost. Check errors such as duplicate object addresses stop generation. Plug-in message boxes are captured and reported as the error instead of blocking. Run compile afterwards.")]
+    public Task<JsonElement> TelecontrolGenerateAsync(TelecontrolGenerateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.GenerateTelecontrolAsync(request, project, ct));
+
     [McpServerTool(Name = "telecontrol_delete", Destructive = true)]
-    [Description("Remove an existing WAGO point, group or station by controllerPath, path and revision from telecontrol_node. Set includeChildren to delete a subtree. Saves and verifies after reopening.")]
+    [Description("Remove an existing WAGO or CODESYS Telecontrol point, group or station by controllerPath, path and revision from telecontrol_node. Set includeChildren to delete a subtree. Unused CODESYS variable mappings are removed with it. Saves and verifies after reopening.")]
     public Task<JsonElement> TelecontrolDeleteAsync(TelecontrolDeleteRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.DeleteTelecontrolAsync(request, project, ct));
 
     [McpServerTool(Name = "protocol_devices")]
-    [Description("List CODESYS Modbus devices, their bus adapters and WAGO Telecontrol configurators with exact path, id and kind.")]
+    [Description("List CODESYS Modbus devices, their bus adapters, DNP3 ETH device helpers (dnp3-eth-helper), WAGO Telecontrol configurators (wago-telecontrol) and CODESYS Telecontrol IEC 60870-5-104 configurators (codesys-telecontrol) with exact path, id and kind.")]
     public Task<JsonElement> ProtocolDevicesAsync([Description(ProjectDescription)] string? project = null,
         CancellationToken ct = default) => Run(() => _ops.ProtocolDevicesAsync(project, ct));
 
+    [McpServerTool(Name = "protocol_device_create")]
+    [Description("Add an offline protocol device by name, exact parentPath, installed device-description version and kind, then save. Kinds: the Modbus kinds of modbus_create; dnp3-eth-helper (CODESYS DNP3 SL, version e.g. 2.0.0.0) below an Ethernet adapter; codesys-telecontrol (CODESYS Telecontrol Configurator for an IEC 60870-5-104 server, version e.g. 1.0.2.0) directly below the controller, at most one per controller, created with an empty configuration for telecontrol_create. DNP3 outstations and points are not device objects: they are ST code using the DNP3 library.")]
+    public Task<JsonElement> ProtocolDeviceCreateAsync(ProtocolDeviceCreateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CreateProtocolDeviceAsync(request, project, ct));
+
     [McpServerTool(Name = "protocol_device_delete", Destructive = true)]
-    [Description("Delete a listed protocol device by exact path and deviceId (protocol_devices.id). includeChildren is required for subtrees or an entire WAGO configurator. Related code references are not rewritten.")]
+    [Description("Delete a listed protocol device by exact path and deviceId (protocol_devices.id). includeChildren is required for subtrees or an entire WAGO or CODESYS Telecontrol configurator. Related code references are not rewritten.")]
     public Task<JsonElement> ProtocolDeviceDeleteAsync(ProtocolDeviceDeleteRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.DeleteProtocolDeviceAsync(request, project, ct));

@@ -40,6 +40,7 @@ export default defineConfig({
             'guides/system-events',
             'guides/modbus',
             'guides/telecontrol',
+            'guides/iec104-dnp3',
             'guides/windows-service',
           ],
         },
