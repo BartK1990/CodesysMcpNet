@@ -25,6 +25,7 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 |---|---|---|
 | GET  | `/structure`     | `library?` |
 | GET  | `/libraries`     | `name?` — library references, each with the file it can be read from |
+| POST | `/libraries/types` | `{ library?, type?, filter?, offset?, maxTypes?, application? }` — types of referenced libraries, compiled ones included |
 | GET  | `/pou/content`   | `name` — a POU, or `Parent.Member` for a method/action/property/transition |
 | GET  | `/gvl/content`   | `name`, `filter?` (`*Fault*` wildcard or substring) |
 | GET  | `/dut/content`   | `name` |
@@ -46,6 +47,10 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/plc/connection` | `{ gateway?, ipAddress?, port?, address?, deviceName?, scan?, device?, application? }` — see [online](../online/). |
 | POST | `/plc/online`    | `{ action, start?, bootApplication?, onlineChangeOnly?, resetKind?, deleteForeignApplications?, createInitialUser?, timeoutSeconds?, application? }` |
 | POST | `/plc/variables` | `{ action, expressions?, values?, restore?, application? }` |
+| POST | `/plc/log`       | `{ logger?, maxEntries?, minSeverity?, contains?, mapExceptions?, timeoutSeconds?, application? }` — PLC log, newest last ([online](../online/#5-read-the-plc-log-and-map-exceptions-to-source)) |
+| POST | `/code-position` | `{ area, offset }` or `{ text, application? }` — map an exception's code address to source; no PLC needed |
+| POST | `/dnp3/points`   | `{ object?, variable?, includePoints? }` — DNP3 point arrays, groups, data models, outstations ([DNP3](../iec104-dnp3/#dnp3-outstations-and-points)) |
+| POST | `/dnp3/points/update` | `{ variable, object?, add?: [{fields}], update?: [{number\|index,fields?,removeFields?}], remove?: [{number\|index}] }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [Modbus devices](../modbus/). |
 | GET | `/modbus/channels`, `/modbus/mappings` | `path` (project-relative device path). Mappings also accepts `offset?`, `limit?`. |
 | POST | `/modbus/channel/write` | `{ path, action, revision, channelId?, channel?, resetMappings? }` |
@@ -109,7 +114,7 @@ Example bodies for the newer endpoints (the `project` query parameter works as e
 | Code | Meaning |
 |---|---|
 | `200` | Success. |
-| `401` | The project is password protected and its password is missing (`code: password_required`) or wrong (`password_invalid`). Enter it on the settings page or via `POST /projects/password`. For the online endpoints also the PLC login: `device_user_missing` (the PLC has no user yet: enter the login for a new user, then `createInitialUser`), `device_login_required` (enter an existing PLC login) or `device_login_invalid` (the stored login was rejected). |
+| `401` | The project is password protected and its password is missing (`code: password_required`) or wrong (`password_invalid`). Enter it on the settings page or via `POST /projects/password`. For the online endpoints also the PLC login: `device_user_missing` (the PLC has no user yet: enter the login for a new user, then `createInitialUser`), `device_login_required` (enter an existing PLC login) `device_login_invalid` (the stored login was rejected) or `device_password_policy` (the PLC refused a new user's password under its password policy; enter a stronger one). |
 | `400` | Invalid request, no project configured, `project` names no configured project, or the project file doesn't exist. |
 | `502` | The CODESYS script failed. The ProblemDetails body carries `script`, `exitCode`, `pythonTraceback` and `stderr`. |
 | `499` | The client disconnected while CODESYS was still working. |

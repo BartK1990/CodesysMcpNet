@@ -175,7 +175,30 @@
   .session-password .hint { margin: 0 0 0.35rem; color: var(--warn); font-weight: 600; }
   .session-password .field-row button { padding: 0.45rem 1rem; }
   .session-plc { margin-top: 0.4rem; font-size: 0.9rem; }
-  .session-plc summary { cursor: pointer; color: var(--muted); }
+  /* The PLC login toggle looks like a button so it is easy to find, also when collapsed. */
+  .session-plc summary {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    cursor: pointer; list-style: none;
+    padding: 0.35rem 0.8rem; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--panel, transparent);
+    color: inherit; font-weight: 600;
+  }
+  .session-plc summary::-webkit-details-marker { display: none; }
+  .session-plc summary::before {
+    content: '\1F511'; /* key */
+    font-size: 0.95em;
+  }
+  .session-plc summary::after {
+    content: '\25BE'; /* down triangle */
+    color: var(--muted); transition: transform 0.15s;
+  }
+  .session-plc[open] summary::after { transform: rotate(180deg); }
+  .session-plc summary:hover { border-color: var(--accent); color: var(--accent); }
+  .session-plc summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .session-plc summary.warn {
+    border-color: var(--warn); color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 10%, transparent);
+  }
   .session-plc form { margin-top: 0.4rem; }
   .session-plc .field-row button { padding: 0.45rem 1rem; }
   .session-plc .hint { margin: 0 0 0.35rem; font-weight: 600; }
@@ -994,6 +1017,14 @@
           warn = true;
         }
         break;
+      case 'device_password_policy':
+        button = 'Set new user';
+        summary = 'PLC login ⚠ password too weak for the PLC';
+        notice = '⚠ The PLC refused to create the new user: the password does not meet the PLC\'s password '
+          + 'policy (the PLC sets the rules, e.g. minimum length and kinds of characters). No user was '
+          + 'created. Enter a stronger password for the NEW PLC user.';
+        warn = true;
+        break;
       case 'device_login_required':
         summary = 'PLC login ⚠ enter your PLC login';
         notice = '⚠ The PLC already has users and asks for a login. Enter an EXISTING PLC user name and password.';
@@ -1016,6 +1047,8 @@
             + 'or none yet (enter the login for a new user).';
     }
     r.plcSummary.textContent = summary;
+    r.plcSummary.classList.toggle('warn', warn);
+    r.plcSummary.title = r.plc.open ? 'Hide the PLC login' : 'Enter or change the PLC user name and password';
     r.plcNotice.textContent = notice;
     r.plcNotice.hidden = !notice;
     r.plcNotice.classList.toggle('warn', warn);

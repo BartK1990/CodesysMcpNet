@@ -118,6 +118,7 @@ Every operation below acts on the default project configured on the
 |---|---|---|
 | GET  | `/structure`     | – |
 | GET  | `/libraries`     | `name?` — library references, each with the file it can be read from (see [Referenced libraries](#referenced-libraries)) |
+| POST | `/libraries/types` | `{ library?, type?, filter?, offset?, maxTypes?, application? }` — types of referenced libraries, **compiled ones included**: a list, or one type's members (see [Referenced libraries](#referenced-libraries)) |
 | GET  | `/pou/content`   | `name` — a POU, or `Parent.Member` for a method/action/property/transition |
 | GET  | `/gvl/content`   | `name`, `filter?` (`*Fault*` wildcard or substring; omits the full declaration) |
 | GET  | `/dut/content`   | `name` |
@@ -139,6 +140,10 @@ Every operation below acts on the default project configured on the
 | POST | `/plc/connection` | `{ gateway?, ipAddress?, port?, address?, deviceName?, scan?, device?, application? }` — read or set the PLC's communication settings |
 | POST | `/plc/online` | `{ action, start?, bootApplication?, onlineChangeOnly?, resetKind?, deleteForeignApplications?, createInitialUser?, timeoutSeconds?, application? }` — `action`: `status`, `login`, `download`, `online_change`, `start`, `stop`, `reset`, `boot_application` |
 | POST | `/plc/variables` | `{ action, expressions?, values?, restore?, application? }` — `action`: `read`, `write`, `force`, `unforce` |
+| POST | `/plc/log` | `{ logger?, maxEntries? (default 100), minSeverity?, contains?, mapExceptions? (default true), timeoutSeconds?, application? }` — read the PLC log online, newest last; entries with a code address get `codePosition` |
+| POST | `/code-position` | `{ area, offset }` or `{ text, application? }` — map a code address (exception area/offset) to POU, source line and statement; no PLC connection needed |
+| POST | `/dnp3/points` | `{ object?, variable?, includePoints? (default true) }` — list DNP3 point arrays, groups, data models and outstations ([DNP3 guide](docs/src/content/docs/guides/iec104-dnp3.md#dnp3-outstations-and-points)) |
+| POST | `/dnp3/points/update` | `{ variable, object?, add?, update?, remove? }` — add, change or remove points of one DNP3 point array, then save |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
 | GET | `/modbus/channels`, `/modbus/mappings` | `path` — inspect polling channels or I/O variable mappings. |
 | POST | `/modbus/channel/write`, `/modbus/mapping/set` | [Edit/remove channels and assign or clear register bindings](docs/src/content/docs/guides/modbus.md). |
@@ -167,7 +172,8 @@ no configured project, or the project file doesn't exist, `401` the project is p
 protected and its password is missing (`code: password_required`) or wrong
 (`password_invalid`) — enter it on the settings page — or, for the online endpoints, the PLC
 login is needed (`device_user_missing`: the PLC has no user yet, create one;
-`device_login_required`: enter an existing login; `device_login_invalid`: rejected), `502` the script failed (the
+`device_login_required`: enter an existing login; `device_login_invalid`: rejected;
+`device_password_policy`: the PLC refused the new user's password as too weak), `502` the script failed (the
 ProblemDetails body carries `script`, `exitCode`, `pythonTraceback` and `stderr`), `499`
 client disconnected mid-run.
 
@@ -189,6 +195,7 @@ REST routes:
 |---|---|
 | `structure` | `GET /structure` |
 | `libraries` | `GET /libraries` |
+| `library_types` | `POST /libraries/types` |
 | `pou_content` | `GET /pou/content` |
 | `gvl_content` | `GET /gvl/content` |
 | `dut_content` | `GET /dut/content` |
@@ -210,6 +217,10 @@ REST routes:
 | `plc_connection` | `POST /plc/connection` |
 | `plc_online` | `POST /plc/online` |
 | `plc_variables` | `POST /plc/variables` |
+| `plc_log` | `POST /plc/log` |
+| `code_position` | `POST /code-position` |
+| `dnp3_points` | `POST /dnp3/points` |
+| `dnp3_point_update` | `POST /dnp3/points/update` |
 | `modbus_create` | `POST /modbus/create` |
 | `modbus_channels`, `modbus_channel_write` | `GET /modbus/channels`, `POST /modbus/channel/write` |
 | `modbus_mappings`, `modbus_mapping_set` | `GET /modbus/mappings`, `POST /modbus/mapping/set` |
@@ -292,7 +303,7 @@ opens is declined (Cancel/No/Close) and reported in the error.
    user's consent `plc_online` with `createInitialUser` creates an administrator from that
    login), *enter your PLC login* (an existing user), *login rejected*, or *logged in as
    &lt;user&gt;*. Failing calls return the same codes (`device_user_missing`,
-   `device_login_required`, `device_login_invalid`).
+   `device_login_required`, `device_login_invalid`, `device_password_policy`).
 3. `plc_online` runs one command: `status` (application state, operating-state flags, forced
    expressions), `download` (compile, full download, start, create the boot application on the
    PLC), `online_change` (falls back to a full download unless `onlineChangeOnly`), `start`,
@@ -305,8 +316,18 @@ opens is declined (Cancel/No/Close) and reported in the error.
 folder inside the project's folder (default `BootApplication`) without any PLC; copy them to the
 PLC's `PlcLogic/<application>/` folder.
 
-Known limits: there is no tool yet to read the PLC log or to map an exception position to
-source. CODESYS cannot disable a task: remove its POU calls instead (`task_update` with
+5. `plc_log` reads the PLC log like the device's Log page in the IDE (through the logger
+   service, so it works wherever the PLC stores its log): entries `{id, timestamp, severity,
+   component, infoId, text}`, newest last, filtered by `minSeverity`, `contains` and
+   `maxEntries`. Entries that report a code address (an exception's area and offset) carry a
+   `codePosition`. It needs the PLC login like the other online tools.
+6. `code_position` maps such an address (`area` + `offset`, decimal, `0x..` or `16#..`, or a
+   `text` containing `Area: 3, Offset: 0x58BC9`) to the POU, line, column and statement,
+   without a PLC connection. `codeSource` is `downloaded` (the compile information CODESYS
+   keeps after a download) or `generated` (valid only while the project is unchanged since the
+   download). Addresses in compiler-generated code (POU names starting with `__`) get a note.
+
+CODESYS cannot disable a task: remove its POU calls instead (`task_update` with
 `pous: []`). See the [online guide](docs/src/content/docs/guides/online.mdx).
 
 ### Library files as projects
@@ -315,7 +336,8 @@ A source library (`.library`) can be configured wherever a `.project` can — as
 project or as an additional one — so a library is read **and edited** with the same tools as a
 project: `pou_create`, `pou_update`, `gvl_create`, `dut_create`, `enum_create`, `search_text`,
 ... and `compile`. The settings page's picker lists both file types. Compiled libraries
-(`.compiled-library`, `.compiled-library-v3`) carry no source and are rejected.
+(`.compiled-library`, `.compiled-library-v3`) carry no source and are rejected; read their
+types with `library_types` instead (see [Referenced libraries](#referenced-libraries)).
 
 * `projects` (`GET /projects`) reports `kind`: `project` or `library`.
 * `structure` reports `kind` too and, for a library, `libraryInfo`: title, version, company,
@@ -349,6 +371,14 @@ file instead of the project. The file is always the one the configured project's
 reference resolves to; a caller can never point the server at another file. Compiled
 libraries carry no readable source and are rejected with a clear message. Library access is
 read-only: the create/update tools and `compile` act on projects only.
+
+`library_types` (`POST /libraries/types`) reads CODESYS's precompiled type signatures, so it
+works for compiled libraries too, where the tools above only read source libraries. With
+`library` (title, title and version, or the full reference text) and optionally `filter`
+(wildcard or substring), `offset` and `maxTypes` it lists types
+(`{total, offset, types: [{name, kind, library}], nextOffset?}`); with `type`
+(`DNP3.BinaryInput`) it returns that type's members: section (`VAR_INPUT`, `PROPERTY`, ...),
+type, initial value, comment, and inherited members marked `inheritedFrom`.
 
 CODESYS only exposes a project's object tree when it is the primary project, so the
 library is opened in the project's CODESYS session in place of the project (with

@@ -15,7 +15,8 @@ namespace CodesysMcpServer.Web.Services;
 /// <param name="PlcLogin">
 /// What the last online call learned about the PLC login: <c>device_user_missing</c> (the PLC has
 /// no user yet, a new one must be created), <c>device_login_required</c> (enter an existing
-/// login), <c>device_login_invalid</c> (the entered login was rejected), <c>ok</c>, or null
+/// login), <c>device_login_invalid</c> (the entered login was rejected),
+/// <c>device_password_policy</c> (the PLC refused a new user's password), <c>ok</c>, or null
 /// (no online call yet, or a new login entered since).
 /// </param>
 /// <param name="PlcUser">The PLC user the last successful online call was logged in as.</param>
@@ -146,6 +147,92 @@ public sealed class CodesysOperations
             restore = request.Restore,
             application = Blank(request.Application),
         }, ct, withDeviceCredentials: true);
+    }
+
+    public Task<JsonElement> PlcLogAsync(PlcLogRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("plc_log.py", project, projectPath => new
+        {
+            projectPath,
+            logger = Blank(request.Logger),
+            maxEntries = request.MaxEntries,
+            minSeverity = Blank(request.MinSeverity)?.ToLowerInvariant(),
+            contains = Blank(request.Contains),
+            mapExceptions = request.MapExceptions,
+            timeoutSeconds = request.TimeoutSeconds,
+            application = Blank(request.Application),
+        }, ct, withDeviceCredentials: true);
+    }
+
+    // ---- Diagnostics (offline) ----------------------------------------------------------
+
+    public Task<JsonElement> CodePositionAsync(CodePositionRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        var hasAddress = !string.IsNullOrWhiteSpace(request.Area) && !string.IsNullOrWhiteSpace(request.Offset);
+        if (!hasAddress && string.IsNullOrWhiteSpace(request.Text))
+            throw new CodesysValidationException("Pass area and offset, or text containing them (e.g. a PLC log line).");
+
+        return RunAsync("code_position.py", project, projectPath => new
+        {
+            projectPath,
+            area = hasAddress ? request.Area!.Trim() : null,
+            offset = hasAddress ? request.Offset!.Trim() : null,
+            text = Blank(request.Text),
+            application = Blank(request.Application),
+        }, ct);
+    }
+
+    public Task<JsonElement> LibraryTypesAsync(LibraryTypesRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("library_types.py", project, projectPath => new
+        {
+            projectPath,
+            library = Blank(request.Library),
+            type = Blank(request.Type),
+            filter = Blank(request.Filter),
+            offset = request.Offset,
+            maxTypes = request.MaxTypes,
+            application = Blank(request.Application),
+        }, ct);
+    }
+
+    // ---- DNP3 (CODESYS DNP3 SL) ---------------------------------------------------------
+
+    public Task<JsonElement> Dnp3PointsAsync(Dnp3PointsRequest request, string? project, CancellationToken ct) =>
+        RunAsync("dnp3_points.py", project, projectPath => new
+        {
+            projectPath,
+            @object = Blank(request.Object),
+            variable = Blank(request.Variable),
+            includePoints = request.IncludePoints,
+        }, ct);
+
+    public Task<JsonElement> UpdateDnp3PointsAsync(Dnp3PointUpdateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        foreach (var addition in request.Add ?? [])
+            RequestValidator.Validate(addition);
+        if ((request.Add?.Count ?? 0) + (request.Update?.Count ?? 0) + (request.Remove?.Count ?? 0) == 0)
+            throw new CodesysValidationException("Nothing to change: pass add, update or remove.");
+        foreach (var selector in (request.Update ?? []).Cast<Dnp3PointSelector>().Concat(request.Remove ?? []))
+            if (selector.Number is null == selector.Index is null)
+                throw new CodesysValidationException("Select each point to update or remove by number or by index (one of them).");
+
+        return RunAsync("dnp3_point_update.py", project, projectPath => new
+        {
+            projectPath,
+            variable = request.Variable.Trim(),
+            @object = Blank(request.Object),
+            add = request.Add?.Select(a => new { fields = a.Fields }),
+            update = request.Update?.Select(u => new
+            {
+                number = u.Number, index = u.Index, fields = u.Fields, removeFields = u.RemoveFields,
+            }),
+            remove = request.Remove?.Select(r => new { number = r.Number, index = r.Index }),
+        }, ct);
     }
 
     public const string DefaultBootApplicationFolder = "BootApplication";

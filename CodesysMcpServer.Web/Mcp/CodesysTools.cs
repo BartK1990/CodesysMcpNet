@@ -275,7 +275,7 @@ public sealed class CodesysTools
         Run(() => _ops.CompileAsync(request, project, ct));
 
     private const string OnlineNote =
-        " Connects through the gateway and device address that plc_connection shows (set them there first), logs in with the PLC user name and password entered on the settings page (never ask the user for them in chat), and logs out again before returning. A login failure starts with its code: [device_user_missing] = the PLC has no user yet, so ask the user to enter the login for a NEW user on the settings page and, with their consent, call plc_online with action login and createInitialUser true; [device_login_required] = ask them to enter an EXISTING PLC login there; [device_login_invalid] = the stored login was rejected, ask them to correct it. Dialogs CODESYS opens on the way are declined and reported, never accepted.";
+        " Connects through the gateway and device address that plc_connection shows (set them there first), logs in with the PLC user name and password entered on the settings page (never ask the user for them in chat), and logs out again before returning. A login failure starts with its code: [device_user_missing] = the PLC has no user yet, so ask the user to enter the login for a NEW user on the settings page and, with their consent, call plc_online with action login and createInitialUser true; [device_login_required] = ask them to enter an EXISTING PLC login there; [device_login_invalid] = the stored login was rejected, ask them to correct it; [device_password_policy] = the PLC refused to create the new user because the password does not meet its password policy (no user was created), ask them to enter a stronger password there and try createInitialUser again. Dialogs CODESYS opens on the way are declined and reported, never accepted.";
 
     [McpServerTool(Name = "variables_update")]
     [Description("Add, change or remove single variables in the declaration of a GVL or POU (also a method, action or property as \"Parent.Member\"), leaving the rest of the declaration - comments, pragmas, formatting - untouched, then save. add puts each variable at the end of the first block of its kind (block: VAR, VAR_INPUT, VAR_OUTPUT, VAR_IN_OUT, VAR_TEMP, VAR_STAT, VAR_GLOBAL; default VAR for POUs, VAR_GLOBAL for GVLs) whose qualifiers (CONSTANT, RETAIN, PERSISTENT) match, and creates that block when there is none. update changes type, initialValue or comment of an existing variable. remove deletes variables with their line. Returns the new declaration. Acts on the default project unless project names another configured one.")]
@@ -324,6 +324,36 @@ public sealed class CodesysTools
     public Task<JsonElement> PlcVariablesAsync(PlcVariablesRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.PlcVariablesAsync(request, project, ct));
+
+    [McpServerTool(Name = "dnp3_points", ReadOnly = true)]
+    [Description("List the DNP3 outstations and points of a CODESYS DNP3 SL project. Points are elements of arrays of DNP3 point types (DNP3.AnalogInput, BinaryInput, BinaryOutput, AnalogOutput, BinaryCounter, DoubleBitInput, OctetString, ...) declared in POUs, GVLs and DUTs. Per object: arrays (variable, pointType, bounds, size, initialized count, editable or why not, and each point's index, number, description and fields as ST expressions), groups (DNP3.Group*: which array, numPoints), data models and outstation instances; warnings for duplicate point numbers or numPoints that differ from the array size. Arrays without an initializer are filled in code and listed as not editable. Filter with object and variable; includePoints false for a summary. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> Dnp3PointsAsync(Dnp3PointsRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.Dnp3PointsAsync(request, project, ct));
+
+    [McpServerTool(Name = "dnp3_point_update")]
+    [Description("Add, change or remove DNP3 points in one point array (as dnp3_points lists it), then save. add: new points as {fields: {name: ST expression}} (Number defaults to the next free number). update: {number or index, fields to set, removeFields}. remove: {number or index}. The array bounds and the numPoints of DNP3 groups pointing at the array are kept in step, point numbers must stay unique, and untouched points keep their exact text. Field names and types come from library_types with the point type (e.g. DNP3.AnalogInput). Only arrays with an initializer can be edited; for arrays filled in code use pou_update. Run compile afterwards. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> UpdateDnp3PointsAsync(Dnp3PointUpdateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.UpdateDnp3PointsAsync(request, project, ct));
+
+    [McpServerTool(Name = "plc_log", ReadOnly = true)]
+    [Description("Read the PLC log (the device's Log page in the IDE), or another PLC logger, over the online connection: entries with id, timestamp, severity (info/warning/error/exception), component, infoId and text, newest last. Filter with minSeverity and contains; maxEntries limits the count (default 100). Entries that report a code address (an exception's area and offset) get codePosition: the POU, line, column and statement, as code_position returns. The response lists the PLC's loggers." + OnlineNote + " Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> PlcLogAsync(PlcLogRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.PlcLogAsync(request, project, ct));
+
+    [McpServerTool(Name = "code_position", ReadOnly = true)]
+    [Description("Map a code address, as the PLC reports it for an exception (area and offset, or a log line containing them), to the POU, object path, line, column and statement text. Uses the compile information of the code on the PLC when CODESYS has it (codeSource \"downloaded\"), otherwise newly generated code (codeSource \"generated\"), which only matches while the project is unchanged since the download. No PLC connection needed. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> CodePositionAsync(CodePositionRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CodePositionAsync(request, project, ct));
+
+    [McpServerTool(Name = "library_types", ReadOnly = true)]
+    [Description("Types of the libraries the project references, compiled libraries included (dut_content and friends only read source libraries). Without type: a page of {name, kind, library}, filtered by library (title such as DNP3) and filter (wildcard or substring); page with offset / nextOffset. With type (\"AnalogInput\" or \"DNP3.AnalogInput\"): its members (name, section such as VAR_INPUT, type, initial value, comment), base type, interfaces, methods and properties. Read from CODESYS's precompiled signatures; builds the application once if needed. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> LibraryTypesAsync(LibraryTypesRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.LibraryTypesAsync(request, project, ct));
 
     /// <summary>
     /// Translates <see cref="CodesysOperations"/>' exceptions into <see cref="McpException"/> so

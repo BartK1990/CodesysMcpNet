@@ -29,10 +29,13 @@ public static class DeviceLogin
     /// <summary>The PLC rejected the entered login.</summary>
     public const string LoginInvalid = "device_login_invalid";
 
+    /// <summary>Creating the PLC's first user failed: the password does not meet the PLC's password policy.</summary>
+    public const string PasswordPolicy = "device_password_policy";
+
     /// <summary>The last online call logged in.</summary>
     public const string LoggedIn = "ok";
 
-    public static bool IsFailureCode(string? code) => code is UserMissing or LoginRequired or LoginInvalid;
+    public static bool IsFailureCode(string? code) => code is UserMissing or LoginRequired or LoginInvalid or PasswordPolicy;
 }
 
 /// <summary>
@@ -61,9 +64,15 @@ public sealed class DeviceCredentials
             _credentials[key] = new DeviceCredential(username.Trim(), password ?? string.Empty);
 
         // A missing or rejected login is answered by the new one (untested until the next call);
-        // a PLC without users still needs its first user created, whatever was entered.
-        if (_status.TryGetValue(key, out var status) && status.State != DeviceLogin.UserMissing)
-            _status.TryRemove(key, out _);
+        // a PLC without users still needs its first user created, whatever was entered (after a
+        // password the PLC's policy refused, the new one is again ready to create).
+        if (_status.TryGetValue(key, out var status))
+        {
+            if (status.State == DeviceLogin.PasswordPolicy)
+                _status[key] = status with { State = DeviceLogin.UserMissing, At = DateTimeOffset.Now };
+            else if (status.State != DeviceLogin.UserMissing)
+                _status.TryRemove(key, out _);
+        }
     }
 
     public DeviceLoginStatus? Status(string projectPath) =>
