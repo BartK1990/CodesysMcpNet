@@ -37,10 +37,14 @@ Python traceback).
 
 | Tool | Inputs | Effect |
 |---|---|---|
-| `pou_update` | `pouName`, `newCode?`, `newDeclaration?` | Supply at least one replacement. Omitted parts are preserved. |
+| `pou_update` | `pouName`, `newCode?`, `newDeclaration?` | Supply at least one replacement. Omitted parts are preserved. To change a few variables, use `variables_update` instead of resending the declaration. |
 | `pou_create` | `name`, `type` (`PRG`/`FB`/`FUN`/`ITF`), `language?`, `returnType?`, `parentPath?`, `declaration?`, `implementation?` | Creates a POU or interface (`ITF` or `INTERFACE`). To implement an interface, include `IMPLEMENTS` in the FB declaration. |
 | `object_delete` | `path` | Deletes a POU, interface, member, GVL, DUT or enum including children and saves. Requires the exact project-relative path; references remain. |
-| `gvl_create` | `name`, `parentPath?`, `variables?` | Creates a global variable list. |
+| `gvl_create` | `name`, `parentPath?`, `variables?`, `qualifiedOnly?` | Creates a global variable list. `qualifiedOnly` (default `true`) adds `{attribute 'qualified_only'}`, so variables must be accessed as `GvlName.Variable`; `false` allows plain names. |
+| `variables_update` | `name`, `add?`, `update?`, `remove?` | Adds, changes or removes single variables of a GVL or POU (`Parent.Member` for a method, action or property) and saves, leaving comments, pragmas and formatting untouched. `add` entries: `name`, `type`, `initialValue?`, `comment?`, `block?` (`VAR`, `VAR_INPUT`, ..., default `VAR` / `VAR_GLOBAL`), `qualifiers?` (`CONSTANT`, `RETAIN`, `PERSISTENT`); each goes to the end of the first matching block, which is created when missing. `update` entries change `type`, `initialValue` or `comment` (`""` clears). Returns the new declaration. |
+| `task_update` | `task`, `create?`, `delete?`, `kind?`, `priority?`, `interval?`, `intervalUnit?`, `event?`, `externalEvent?`, `watchdog?`, `pous?`, `addPous?`, `removePous?`, `allowDuplicates?`, `application?` | Creates, changes or deletes a task and saves. `pous` replaces the whole call list, `addPous` / `removePous` change single calls. CODESYS cannot disable a task: to stop it running code, remove its calls (`pous: []`). `delete` keeps the POUs. Returns the task as `task_config` lists it. |
+| `build_properties` | `target`, `compilerDefines?`, `excludeFromBuild?`, `external?`, `linkAlways?`, `enableSystemCall?` | Reads or sets build properties and saves. `target` is `project` (compile-options defines, CODESYS 3.5.20 compiler or newer) or an object path (the application, a POU, GVL or folder), e.g. `compilerDefines: "DNP3_LogErrors"` on the application. Only properties the object supports apply; with none given the current values are returned. Compile and download afterwards. |
+| `project_copy` | `fileName`, `overwrite?` | Saves the project and copies its `.project` file to a new name in the same folder (a backup or a copy for tests). The server keeps working on the configured project, not the copy. |
 | `modbus_create` | `name`, `parentPath`, `kind`, `version` | Adds a [Modbus device or adapter](../../guides/modbus/) with default parameters and saves. |
 | `modbus_channels` | `path` | Inspect a remote server's cyclic/application polling channels, IDs and revision. |
 | `modbus_channel_write` | `path`, `action`, `revision`, `channelId?`, `channel?`, `resetMappings?` | Create, update or delete one polling channel. |
@@ -63,3 +67,19 @@ Python traceback).
 | Tool | Inputs | Effect |
 |---|---|---|
 | `compile` | `clean?`, `saveAfterCompile?` | Generates code for every application and returns the verdict. A configured library has no application, so its objects are checked instead. Each message has `severity`, `text` (with its code, e.g. `C0046`), `object`, and `section` (`implementation`/`declaration`), 1-based `line` and `column` within that section, and the `length` of the flagged token. A build with only warnings still has `success: true`. `messagesAvailable` tells whether the compiler message list could be read on this CODESYS version; `success` is always meaningful. |
+
+## Online
+
+Work on the PLC the project's device points to; see [Working with a PLC online](/CodesysMcpNet/guides/online/).
+Each call connects through the gateway, acts and logs out. The PLC user name and password are
+entered on the [settings page](/CodesysMcpNet/guides/settings-page/#plc-login), never in chat. Dialogs
+CODESYS opens are declined and reported in the error.
+
+| Tool | Inputs | Effect |
+|---|---|---|
+| `boot_application` | `outputDirectory?`, `application?` | Offline, no PLC: builds the application and writes `<application>.app` and `.crc` to a folder inside the project's folder (default `BootApplication`). Copy them to the PLC's `PlcLogic/<application>/` folder. |
+| `plc_connection` | `gateway?`, `ipAddress?`, `port?`, `address?`, `deviceName?`, `scan?`, `device?`, `application?` | Returns the device's gateway and address and the configured gateways. `ipAddress` (+ `port`, default 11740), `address` or `deviceName` set the address and save the project; `scan` lists PLCs the gateway finds (a PLC behind NAT, e.g. in Docker, is not found: set `ipAddress`). |
+| `plc_online` | `action`, `start?`, `bootApplication?`, `onlineChangeOnly?`, `resetKind?`, `deleteForeignApplications?`, `createInitialUser?`, `timeoutSeconds?`, `application?` | `status` / `login`: application state, operating-state flags and forced expressions. `download`: compile, full download (stops the application), start (default) and create the boot application (default). `online_change`: falls back to a full download unless `onlineChangeOnly`. `start`, `stop`. `reset`: `resetKind` `warm` (default), `cold` or `origin` (deletes the application). `boot_application`: store the running application as boot application. `createInitialUser`: create the PLC's first user (an administrator) from the settings-page credentials, only with the user's consent. |
+| `plc_variables` | `action`, `expressions?`, `values?`, `restore?`, `application?` | `read`, `write`, `force` or `unforce` variables of the application running on the PLC. Expressions as in the watch list, with or without the application (`GVL.xRun`, `Application.GVL.xRun`); `values` maps expression to an IEC literal as text (`"TRUE"`, `"12.5"`, `"T#1S"`). `unforce` with no expressions releases all; `restore` puts back the pre-force value. Returns each value (or error) and the forced expressions. |
+
+Not available yet: reading the PLC log and mapping an exception position to source.

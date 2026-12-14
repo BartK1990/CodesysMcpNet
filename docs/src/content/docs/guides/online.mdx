@@ -1,0 +1,104 @@
+---
+title: Working with a PLC online
+description: Download, start, stop and watch the application on a PLC, and read, write or force its variables.
+---
+
+The online tools act on the PLC the project's device points to. Every call connects through the
+gateway, does its work and logs out again. Credential prompts are disabled, and any dialog
+CODESYS opens on the way is declined (Cancel / No / Close) and reported in the error: nothing is
+ever accepted for you.
+
+## 1. Set the connection
+
+`plc_connection` (`POST /plc/connection`) with no arguments shows the device's gateway and
+address and the gateways configured in CODESYS. Set the PLC with one of:
+
+- `ipAddress` (and `port`, default 11740), e.g. `{"ipAddress": "192.168.0.10"}`;
+- `address`, the bus-independent address from a scan (`0301.1000.2DDC.C0A8.000A`);
+- `deviceName`, the name a scan reports.
+
+Setting an address saves the project. `scan: true` lists the PLCs the gateway finds on its
+network, which can take several seconds.
+
+### Soft PLC in Docker
+
+A runtime in a container sits behind NAT and is **not found by a scan**. Publish its port and set
+the address directly: `{"ipAddress": "127.0.0.1", "port": 11740}`.
+
+## 2. Enter the PLC login
+
+On the [settings page](/CodesysMcpNet/guides/settings-page/#plc-login) open **PLC login** in the
+project's row, enter the PLC user name and password and click **Set**. They are kept in memory
+only. Never give them to the assistant in chat.
+
+The first online call tells which login the PLC wants, and the settings page shows it in the
+**PLC login** summary (the section opens by itself when something is needed):
+
+| State (`plcLogin`) | Page shows | What to enter |
+|---|---|---|
+| `device_user_missing` | *⚠ create a new PLC user* | The PLC has no user yet (CODESYS asks to "Add Device User"). Enter the user name and password for a **new** user, then — only with the user's consent — call `plc_online` with `createInitialUser`: it creates an administrator account on the PLC from that login. |
+| `device_login_required` | *⚠ enter your PLC login* | The PLC already has users. Enter an **existing** user name and password. |
+| `device_login_invalid` | *⚠ login rejected* | The PLC rejected the stored login. Correct it. |
+| `ok` | *✓ logged in as &lt;user&gt;* | Nothing: the last call logged in, as the PLC user shown. |
+
+The failing call returns the same code: HTTP `401` with `code` on REST, and an error starting
+with `[device_user_missing]` (or the other codes) for MCP clients. `/projects` and `/sessions`
+carry `plcLogin` and `plcUser`. Entering a new login clears a missing or rejected state until
+the next call tests it.
+
+## 3. Control the application
+
+`plc_online` (`POST /plc/online`) runs one command:
+
+| `action` | Effect |
+|---|---|
+| `status` / `login` | Logs in without changing anything: `applicationState` (run, stop, ...), operating-state flags (`program_loaded`, `exception`, `bootproject_valid`, `force_active`, ...), forced expressions and `plcUser`, the PLC user logged in. |
+| `download` | Compile, full download (stops the application), start (`start`, default true) and create the boot application on the PLC (`bootApplication`, default true). |
+| `online_change` | Online change; falls back to a full download unless `onlineChangeOnly`. |
+| `start`, `stop` | Start or stop the application. |
+| `reset` | `resetKind` `warm` (default), `cold` or `origin` (deletes the application from the PLC); `start: true` restarts it. |
+| `boot_application` | Stores the application running on the PLC as its boot application. |
+
+The result lists the `steps` that ran. A start of an application that is already running (after
+an online change, for example) is skipped and listed as `already_running`.
+
+## Boot application: on the PLC or as files
+
+`plc_online` with `boot_application` (or `download`) creates the boot application directly on a
+connected PLC, so the application survives a restart. `boot_application` (`POST
+/boot-application`) works offline: it builds the application and writes `<application>.app` and
+`.crc` to a folder inside the project's folder (default `BootApplication`). Copy the files to
+the PLC's `PlcLogic/<application>/` folder to deploy without logging in.
+
+## 4. Read, write and force variables
+
+`plc_variables` (`POST /plc/variables`) works on the application running on the PLC, without
+downloading. It must be the project's current application: download first after changes.
+Expressions name the variable as in the IDE's watch list, with or without the application
+(`GVL.xRun`, `Application.PLC_PRG.fbOutstation.xBusy`); values are IEC literals as
+text (`TRUE`, `12.5`, `T#1S`, `'text'`).
+
+| `action` | Effect |
+|---|---|
+| `read` | Current value of each expression. |
+| `write` | Writes `values` once. |
+| `force` | Forces `values`; they stay until unforced. |
+| `unforce` | Releases `expressions` (all when none are given); `restore` puts back the value from before forcing. |
+
+The result lists each expression's value (or its error) and the currently forced expressions.
+
+```json
+{ "action": "write", "values": { "Application.GVL.xUseBigModel": "TRUE", "Application.GVL.rSet": "12.5" } }
+```
+
+## Related edits
+
+`task_update`, `variables_update`, `build_properties` (for example the compiler define
+`DNP3_LogErrors` on the application) and `project_copy` (a backup before a risky change) are
+described in the [MCP tools reference](/CodesysMcpNet/reference/mcp-tools/).
+
+## Known limits
+
+- There is no tool yet to read the PLC log or to map an exception position to source.
+- CODESYS cannot disable a task. To stop one from running its code, remove its POU calls
+  (`task_update` with `pous: []`).

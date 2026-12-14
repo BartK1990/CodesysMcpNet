@@ -82,7 +82,21 @@ public sealed class PythonRunner
         object payload,
         string? projectPassword = null,
         CancellationToken ct = default) =>
-        ExecuteCoreAsync(scriptName, projectPath, payload, extraArguments: null, projectPassword, ct);
+        ExecuteCoreAsync(scriptName, projectPath, payload, extraArguments: null, projectPassword, deviceCredentials: null, ct);
+
+    /// <summary>
+    /// Like <see cref="ExecuteAsync(string,string,object,string?,CancellationToken)"/>, also handing the
+    /// PLC user name and password entered on the settings page to the script, in a separate file
+    /// that is deleted afterwards (see <c>online_api.request_credentials</c>).
+    /// </summary>
+    public Task<ScriptResult> ExecuteAsync(
+        string scriptName,
+        string projectPath,
+        object payload,
+        string? projectPassword,
+        DeviceCredential? deviceCredentials,
+        CancellationToken ct) =>
+        ExecuteCoreAsync(scriptName, projectPath, payload, extraArguments: null, projectPassword, deviceCredentials, ct);
 
     /// <summary>
     /// Runs a script with a plain argument list. The arguments are handed to the script as
@@ -93,7 +107,7 @@ public sealed class PythonRunner
         string projectPath,
         IReadOnlyList<string> args,
         CancellationToken ct = default) =>
-        ExecuteCoreAsync(scriptName, projectPath, new { args }, args, projectPassword: null, ct);
+        ExecuteCoreAsync(scriptName, projectPath, new { args }, args, projectPassword: null, deviceCredentials: null, ct);
 
     private async Task<ScriptResult> ExecuteCoreAsync(
         string scriptName,
@@ -101,6 +115,7 @@ public sealed class PythonRunner
         object payload,
         IReadOnlyList<string>? extraArguments,
         string? projectPassword,
+        DeviceCredential? deviceCredentials,
         CancellationToken ct)
     {
         var scriptPath = ResolveScript(scriptName);
@@ -110,13 +125,19 @@ public sealed class PythonRunner
         var requestPath = Path.Combine(workDirectory, $"{correlation}.req.json");
         var resultPath = Path.Combine(workDirectory, $"{correlation}.res.json");
         var passwordPath = projectPassword is null ? null : Path.Combine(workDirectory, $"{correlation}.pw");
+        var credentialsPath = deviceCredentials is null ? null : Path.Combine(workDirectory, $"{correlation}.cred");
 
         try
         {
             if (passwordPath is not null)
                 await File.WriteAllTextAsync(passwordPath, projectPassword, Utf8NoBom, ct);
+            if (credentialsPath is not null)
+            {
+                var json = JsonSerializer.Serialize(new { username = deviceCredentials!.Username, password = deviceCredentials.Password });
+                await File.WriteAllTextAsync(credentialsPath, json, Utf8NoBom, ct);
+            }
 
-            await WriteRequestFileAsync(requestPath, resultPath, Path.GetFileName(scriptPath), payload, passwordPath, ct);
+            await WriteRequestFileAsync(requestPath, resultPath, Path.GetFileName(scriptPath), payload, passwordPath, credentialsPath, ct);
 
             using var scope = _logger.BeginScope($"script={scriptName} id={correlation[..8]}");
 
@@ -146,6 +167,8 @@ public sealed class PythonRunner
         {
             if (passwordPath is not null)
                 TryDelete(passwordPath);
+            if (credentialsPath is not null)
+                TryDelete(credentialsPath);
 
             if (!Options.KeepTempFiles)
             {
@@ -433,6 +456,7 @@ public sealed class PythonRunner
         string scriptFileName,
         object payload,
         string? passwordPath,
+        string? credentialsPath,
         CancellationToken ct)
     {
         // Serialize the payload, then splice in the result path so scripts always know where to write.
@@ -443,6 +467,8 @@ public sealed class PythonRunner
         node["script"] = scriptFileName;   // lets the persistent session know what to run
         if (passwordPath is not null)
             node["projectPasswordFile"] = passwordPath;   // see mcp_io.request_password
+        if (credentialsPath is not null)
+            node["deviceCredentialsFile"] = credentialsPath;   // see online_api.request_credentials
 
         // UTF-8 without BOM: Python's json module rejects a leading BOM.
         await File.WriteAllTextAsync(requestPath, node.ToJsonString(PayloadJsonOptions), Utf8NoBom, ct);

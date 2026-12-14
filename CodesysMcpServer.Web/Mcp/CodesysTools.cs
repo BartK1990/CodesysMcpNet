@@ -205,7 +205,7 @@ public sealed class CodesysTools
         Run(() => _ops.GetEnumContentAsync(name, project, library, ct));
 
     [McpServerTool(Name = "pou_update")]
-    [Description("Replace a POU's implementation (newCode), declaration (newDeclaration), or both. Omitted parts are preserved.")]
+    [Description("Replace a POU's implementation (newCode), declaration (newDeclaration), or both. Omitted parts are preserved. To add, change or remove a few variables, use variables_update instead of resending the whole declaration.")]
     public Task<JsonElement> PouUpdateAsync(
         PouUpdateRequest request,
         [Description(ProjectDescription)] string? project = null,
@@ -243,7 +243,7 @@ public sealed class CodesysTools
         Run(() => _ops.CreateModbusAsync(request, project, ct));
 
     [McpServerTool(Name = "gvl_create")]
-    [Description("Create a new global variable list, optionally with initial variables.")]
+    [Description("Create a new global variable list, optionally with initial variables. qualifiedOnly (default true) adds {attribute 'qualified_only'}, so the variables must be accessed as GvlName.Variable; set it false to use plain names. To change an existing GVL, use variables_update.")]
     public Task<JsonElement> GvlCreateAsync(
         GvlCreateRequest request,
         [Description(ProjectDescription)] string? project = null,
@@ -274,6 +274,57 @@ public sealed class CodesysTools
         CancellationToken ct = default) =>
         Run(() => _ops.CompileAsync(request, project, ct));
 
+    private const string OnlineNote =
+        " Connects through the gateway and device address that plc_connection shows (set them there first), logs in with the PLC user name and password entered on the settings page (never ask the user for them in chat), and logs out again before returning. A login failure starts with its code: [device_user_missing] = the PLC has no user yet, so ask the user to enter the login for a NEW user on the settings page and, with their consent, call plc_online with action login and createInitialUser true; [device_login_required] = ask them to enter an EXISTING PLC login there; [device_login_invalid] = the stored login was rejected, ask them to correct it. Dialogs CODESYS opens on the way are declined and reported, never accepted.";
+
+    [McpServerTool(Name = "variables_update")]
+    [Description("Add, change or remove single variables in the declaration of a GVL or POU (also a method, action or property as \"Parent.Member\"), leaving the rest of the declaration - comments, pragmas, formatting - untouched, then save. add puts each variable at the end of the first block of its kind (block: VAR, VAR_INPUT, VAR_OUTPUT, VAR_IN_OUT, VAR_TEMP, VAR_STAT, VAR_GLOBAL; default VAR for POUs, VAR_GLOBAL for GVLs) whose qualifiers (CONSTANT, RETAIN, PERSISTENT) match, and creates that block when there is none. update changes type, initialValue or comment of an existing variable. remove deletes variables with their line. Returns the new declaration. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> VariablesUpdateAsync(VariablesUpdateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.UpdateVariablesAsync(request, project, ct));
+
+    [McpServerTool(Name = "task_update")]
+    [Description("Create, change or delete a task in the Task Configuration, then save: kind (cyclic, freewheeling, event, external, status), priority, interval (e.g. t#20ms), event variable, watchdog, and the POUs it calls - pous replaces the whole call list, addPous / removePous change single calls. To stop a task from running its code without deleting it, remove its POU calls (pous: []). delete removes the task; the POUs stay. Returns the task as task_config lists it. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> TaskUpdateAsync(TaskUpdateRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.UpdateTaskAsync(request, project, ct));
+
+    [McpServerTool(Name = "build_properties")]
+    [Description("Read or set build properties, then save. target \"project\": the project compiler defines (Project Settings > Compile options, CODESYS 3.5.20 compiler or newer). Otherwise the name or path of an object - the application, a POU, GVL or folder: its compiler defines (e.g. DNP3_LogErrors on the application, as library documentation recommends for bring-up), exclude from build (a folder excludes everything below it), external, link always, enable system call - only those the object supports. Pass only the properties to change; with none, the current values are returned. Compile and download afterwards for a change to reach the PLC. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> BuildPropertiesAsync(BuildPropertiesRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.BuildPropertiesAsync(request, project, ct));
+
+    [McpServerTool(Name = "project_copy")]
+    [Description("Save the project and copy its .project file to a new file name in the same folder (e.g. a backup before a risky change, or a copy for tests). The server keeps working on the configured project, not on the copy; add the copy on the settings page to work on it. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> ProjectCopyAsync(ProjectCopyRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CopyProjectAsync(request, project, ct));
+
+    [McpServerTool(Name = "boot_application")]
+    [Description("Build the application and write its boot application (<application>.app and .crc) to a folder inside the project's folder (default BootApplication), offline - no PLC connection needed. Copy the files to the PLC's boot project folder (PlcLogic/<application>/) to deploy without logging in. To create it directly on a connected PLC, use plc_online with action boot_application or download. Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> BootApplicationAsync(BootApplicationRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.CreateBootApplicationAsync(request, project, ct));
+
+    [McpServerTool(Name = "plc_connection")]
+    [Description("Communication settings of the project's PLC: the gateway and device address the online tools connect through (ipAddress shows an IP address in it), plus the gateways configured in CODESYS. Set the PLC with ipAddress (and port, default 11740), address or deviceName, which saves the project; scan lists PLCs the gateway finds on its network (PLCs behind NAT such as a Docker container do not answer a scan: set ipAddress instead, e.g. 127.0.0.1 for a container publishing port 11740). Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> PlcConnectionAsync(PlcConnectionRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.PlcConnectionAsync(request, project, ct));
+
+    [McpServerTool(Name = "plc_online", Destructive = true)]
+    [Description("Online command on the PLC application. status: log in without changing anything and report applicationState (run, stop, ...), operatingState flags (program_loaded, exception, bootproject_valid, force_active, ...), forced expressions and plcUser (the PLC user logged in). download: compile, full download (stops the application), start (start, default true) and create the boot application on the PLC (bootApplication, default true). online_change: online change instead, falling back to a full download unless onlineChangeOnly. start / stop. reset: resetKind warm (default), cold or origin (origin deletes the application from the PLC); start true restarts it. boot_application: store the application running on the PLC as its boot application. A PLC without any user asks to create one: with the user's consent, pass createInitialUser to create it from the credentials on the settings page." + OnlineNote + " Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> PlcOnlineAsync(PlcOnlineRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.PlcOnlineAsync(request, project, ct));
+
+    [McpServerTool(Name = "plc_variables", Destructive = true)]
+    [Description("Read, write, force or unforce variables of the application running on the PLC, without downloading: the application on the PLC must be the project's current one (download first after changes). Expressions name variables as in the IDE's watch list, with or without the application name, e.g. GVL.xRun or Application.PLC_PRG.fbOutstation.xBusy. write sets values once; force keeps them until unforce (expressions, or none for all; restore puts back the value from before forcing). Values are IEC literals as text (TRUE, 12.5, T#1S, 'text'). Returns each expression's current value (or its error) and the forced expressions." + OnlineNote + " Acts on the default project unless project names another configured one.")]
+    public Task<JsonElement> PlcVariablesAsync(PlcVariablesRequest request,
+        [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
+        Run(() => _ops.PlcVariablesAsync(request, project, ct));
+
     /// <summary>
     /// Translates <see cref="CodesysOperations"/>' exceptions into <see cref="McpException"/> so
     /// their message reaches the model — any other exception type is reported back only as a
@@ -293,6 +344,11 @@ public sealed class CodesysTools
         {
             // Only the user can supply it: point them (via the model) at the settings page.
             throw new McpException(ex.Message + " Ask the user to enter it there; do not ask them for the password in chat.");
+        }
+        catch (DeviceLoginException ex)
+        {
+            // The message says whether a NEW PLC user must be created or an EXISTING login entered.
+            throw new McpException($"[{ex.Code}] {ex.Message} Do not ask the user for the PLC password in chat.");
         }
         catch (ScriptExecutionException ex)
         {

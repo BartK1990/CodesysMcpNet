@@ -37,7 +37,15 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/object/delete` | `{ path }` (exact code object path; deletes children too) |
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
-| POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
+| POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}], qualifiedOnly? }` (`qualifiedOnly` default `true`) |
+| POST | `/variables/update` | `{ name, add?: [{name,type,initialValue?,comment?,block?,qualifiers?}], update?: [{name,type?,initialValue?,comment?}], remove?: [name] }` |
+| POST | `/tasks/update`  | `{ task, create?, delete?, kind?, priority?, interval?, intervalUnit?, event?, externalEvent?, watchdog?, pous?, addPous?, removePous?, allowDuplicates?, application? }` |
+| POST | `/build-properties` | `{ target, compilerDefines?, excludeFromBuild?, external?, linkAlways?, enableSystemCall? }` |
+| POST | `/project/copy`  | `{ fileName, overwrite? }` |
+| POST | `/boot-application` | `{ outputDirectory?, application? }` — offline boot application files. |
+| POST | `/plc/connection` | `{ gateway?, ipAddress?, port?, address?, deviceName?, scan?, device?, application? }` — see [online](../online/). |
+| POST | `/plc/online`    | `{ action, start?, bootApplication?, onlineChangeOnly?, resetKind?, deleteForeignApplications?, createInitialUser?, timeoutSeconds?, application? }` |
+| POST | `/plc/variables` | `{ action, expressions?, values?, restore?, application? }` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [Modbus devices](../modbus/). |
 | GET | `/modbus/channels`, `/modbus/mappings` | `path` (project-relative device path). Mappings also accepts `offset?`, `limit?`. |
 | POST | `/modbus/channel/write` | `{ path, action, revision, channelId?, channel?, resetMappings? }` |
@@ -56,6 +64,7 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | GET  | `/projects`      | – configured projects with their `kind` (`project` / `library`) and session state |
 | GET  | `/sessions`      | – session status of every configured project |
 | POST | `/projects/password` | `{ project?, password }` — password of a password-protected project, kept in memory only (empty forgets it) |
+| POST | `/projects/device-credentials` | `{ project?, username, password }` — PLC login for the online endpoints, kept in memory only (empty `username` forgets it) |
 | GET  | `/session`       | – persistent CODESYS status |
 | POST | `/session/start` | – start CODESYS and open the project |
 | POST | `/session/stop`  | – stop CODESYS, releasing the project file |
@@ -67,12 +76,40 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 `type` accepts `PRG`, `FB`, `FUN`, `ITF` (`INTERFACE`); `language` accepts `ST`, `IL`, `LD`, `FBD`, `SFC`, `CFC` for implemented POUs.
 See [Editing code objects](/CodesysMcpNet/guides/code-objects/) for interface and deletion examples.
 
+Example bodies for the newer endpoints (the `project` query parameter works as everywhere):
+
+```json
+// POST /variables/update
+{ "name": "GVL_Plant", "add": [{ "name": "xRun", "type": "BOOL", "comment": "run request" }],
+  "update": [{ "name": "iCount", "initialValue": "10" }], "remove": ["xOld"] }
+
+// POST /tasks/update - remove a task's calls (CODESYS cannot disable a task)
+{ "task": "MainTask", "pous": [] }
+
+// POST /build-properties
+{ "target": "Application", "compilerDefines": "DNP3_LogErrors" }
+
+// POST /project/copy
+{ "fileName": "MyProject_test", "overwrite": true }
+
+// POST /plc/connection - a soft PLC in Docker
+{ "ipAddress": "127.0.0.1", "port": 11740 }
+
+// POST /plc/online
+{ "action": "download" }
+{ "action": "reset", "resetKind": "warm", "start": true }
+
+// POST /plc/variables
+{ "action": "write", "values": { "Application.GVL.xRun": "TRUE" } }
+{ "action": "read", "expressions": ["Application.GVL.xRun", "Application.GVL.iCount"] }
+```
+
 ## Status codes
 
 | Code | Meaning |
 |---|---|
 | `200` | Success. |
-| `401` | The project is password protected and its password is missing (`code: password_required`) or wrong (`password_invalid`). Enter it on the settings page or via `POST /projects/password`. |
+| `401` | The project is password protected and its password is missing (`code: password_required`) or wrong (`password_invalid`). Enter it on the settings page or via `POST /projects/password`. For the online endpoints also the PLC login: `device_user_missing` (the PLC has no user yet: enter the login for a new user, then `createInitialUser`), `device_login_required` (enter an existing PLC login) or `device_login_invalid` (the stored login was rejected). |
 | `400` | Invalid request, no project configured, `project` names no configured project, or the project file doesn't exist. |
 | `502` | The CODESYS script failed. The ProblemDetails body carries `script`, `exitCode`, `pythonTraceback` and `stderr`. |
 | `499` | The client disconnected while CODESYS was still working. |

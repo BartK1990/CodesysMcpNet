@@ -45,6 +45,7 @@ var appVersion = typeof(Program).Assembly
 builder.Services.Configure<CodesysOptions>(builder.Configuration.GetSection(CodesysOptions.SectionName));
 builder.Services.AddSingleton<ProjectCatalog>();
 builder.Services.AddSingleton<ProjectPasswords>();
+builder.Services.AddSingleton<DeviceCredentials>();
 builder.Services.AddSingleton<CodesysSessionPool>();
 builder.Services.AddSingleton<PythonRunner>();
 builder.Services.AddSingleton<CodesysOperations>();
@@ -126,6 +127,21 @@ async Task<IResult> RunAsync(Func<CancellationToken, Task<JsonElement>> operatio
         // 401: the project needs a password that only the user can provide, on the settings page.
         return Results.Problem(
             title: "Project password required",
+            detail: ex.Message,
+            statusCode: StatusCodes.Status401Unauthorized,
+            extensions: new Dictionary<string, object?>
+            {
+                ["code"] = ex.Code,
+                ["project"] = ex.Project.Name,
+                ["projectPath"] = ex.Project.Path,
+            });
+    }
+    catch (DeviceLoginException ex)
+    {
+        // 401: the PLC login (a new first user, or an existing login) is entered by the user on
+        // the settings page; the code says which.
+        return Results.Problem(
+            title: ex.Code == DeviceLogin.UserMissing ? "PLC user must be created" : "PLC login required",
             detail: ex.Message,
             statusCode: StatusCodes.Status401Unauthorized,
             extensions: new Dictionary<string, object?>
@@ -267,6 +283,22 @@ app.MapPost("/projects/password", (ProjectPasswordRequest request) =>
     .WithName("SetProjectPassword")
     .WithTags("Projects")
     .WithSummary("Enter (or, with an empty password, forget) the password of a password-protected project. Kept in memory only.");
+
+app.MapPost("/projects/device-credentials", (DeviceCredentialsRequest request) =>
+    {
+        try
+        {
+            var project = ops.SetDeviceCredentials(request.Project, request.Username, request.Password);
+            return Results.Json(ops.ListProjects().First(p => p.Path == project.Path));
+        }
+        catch (CodesysValidationException ex)
+        {
+            return ValidationProblemResult(ex);
+        }
+    })
+    .WithName("SetDeviceCredentials")
+    .WithTags("Projects")
+    .WithSummary("Enter (or, with an empty user name, forget) the PLC user name and password the online tools log in with. Kept in memory only.");
 
 app.MapGet("/sessions", () => Results.Json(projects.List().Select(sessions.GetStatus)))
     .WithName("ListSessions")
@@ -479,12 +511,61 @@ app.MapPost("/tasks/system-events", (SystemEventUpdateRequest request, string? p
     .WithTags("Update")
     .WithSummary("Add, change or remove the handler function of a System Event (Task Configuration > System Events).");
 
+app.MapPost("/tasks/update", (TaskUpdateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.UpdateTaskAsync(request, project, ct2), ct))
+    .WithName("UpdateTask")
+    .WithTags("Update")
+    .WithSummary("Create, change or delete a task: kind, priority, interval, event, watchdog and the POUs it calls.");
+
+app.MapPost("/variables/update", (VariablesUpdateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.UpdateVariablesAsync(request, project, ct2), ct))
+    .WithName("UpdateVariables")
+    .WithTags("Update")
+    .WithSummary("Add, change or remove single variables in a POU or GVL declaration.");
+
+app.MapPost("/build-properties", (BuildPropertiesRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.BuildPropertiesAsync(request, project, ct2), ct))
+    .WithName("BuildProperties")
+    .WithTags("Update")
+    .WithSummary("Read or set build properties (compiler defines, exclude from build, ...) of an object, or the project compiler defines.");
+
+app.MapPost("/project/copy", (ProjectCopyRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CopyProjectAsync(request, project, ct2), ct))
+    .WithName("CopyProject")
+    .WithTags("Create")
+    .WithSummary("Save the project and copy its .project file to a new name in the same folder.");
+
 // 5. Compile -----------------------------------------------------------------
 app.MapPost("/compile", (CompileRequest request, string? project, CancellationToken ct) =>
         RunAsync(ct2 => ops.CompileAsync(request, project, ct2), ct))
     .WithName("Compile")
     .WithTags("Build")
     .WithSummary("Generate code for every application in the project and return the compiler verdict.");
+
+app.MapPost("/boot-application", (BootApplicationRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CreateBootApplicationAsync(request, project, ct2), ct))
+    .WithName("CreateBootApplication")
+    .WithTags("Build")
+    .WithSummary("Build the application and write its boot application (.app and .crc) to a folder inside the project's folder, offline.");
+
+// 6. Online (PLC) ------------------------------------------------------------
+app.MapPost("/plc/connection", (PlcConnectionRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.PlcConnectionAsync(request, project, ct2), ct))
+    .WithName("PlcConnection")
+    .WithTags("Online")
+    .WithSummary("Read or set the PLC's communication settings (gateway, device address or IP); optionally scan the network.");
+
+app.MapPost("/plc/online", (PlcOnlineRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.PlcOnlineAsync(request, project, ct2), ct))
+    .WithName("PlcOnline")
+    .WithTags("Online")
+    .WithSummary("Status, download, online change, start, stop, reset or boot application on the PLC.");
+
+app.MapPost("/plc/variables", (PlcVariablesRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.PlcVariablesAsync(request, project, ct2), ct))
+    .WithName("PlcVariables")
+    .WithTags("Online")
+    .WithSummary("Read, write, force or unforce variables of the application running on the PLC.");
 
 log.LogInformation(
     "CODESYS MCP server {Version} starting. REST on this Kestrel instance, MCP tools at /mcp. " +

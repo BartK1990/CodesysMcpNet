@@ -18,6 +18,9 @@ namespace CodesysMcpServer.Web.Services;
 /// <param name="ProjectPath">Full path of that project.</param>
 /// <param name="PasswordNeeded"><c>password_required</c> / <c>password_invalid</c> when the project could not be opened for its password.</param>
 /// <param name="HasPassword">Whether a password was entered for the project (it is never returned).</param>
+/// <param name="HasDeviceCredentials">Whether a PLC user name and password were entered for the project's PLC.</param>
+/// <param name="PlcLogin">Last known PLC login state, as in <see cref="ProjectSummary.PlcLogin"/>.</param>
+/// <param name="PlcUser">The PLC user the last successful online call was logged in as.</param>
 public sealed record CodesysSessionStatus(
     string State,
     bool Enabled,
@@ -32,7 +35,10 @@ public sealed record CodesysSessionStatus(
     string? Project = null,
     string? ProjectPath = null,
     string? PasswordNeeded = null,
-    bool HasPassword = false);
+    bool HasPassword = false,
+    bool HasDeviceCredentials = false,
+    string? PlcLogin = null,
+    string? PlcUser = null);
 
 /// <summary>
 /// Keeps one CODESYS instance alive running <c>Scripts/session_host.py</c>, which holds the

@@ -13,6 +13,12 @@ public sealed class GvlCreateRequest
 
     /// <summary>Optional initial variables.</summary>
     public List<VariableDefinition>? Variables { get; set; }
+
+    /// <summary>
+    /// Add {attribute 'qualified_only'} (default true): the variables must then be accessed as
+    /// GvlName.Variable. Set false to access them by their plain name.
+    /// </summary>
+    public bool QualifiedOnly { get; set; } = true;
 }
 
 public sealed class VariableDefinition
