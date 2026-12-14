@@ -141,7 +141,12 @@ async Task<IResult> RunAsync(Func<CancellationToken, Task<JsonElement>> operatio
         // 401: the PLC login (a new first user, or an existing login) is entered by the user on
         // the settings page; the code says which.
         return Results.Problem(
-            title: ex.Code == DeviceLogin.UserMissing ? "PLC user must be created" : "PLC login required",
+            title: ex.Code switch
+            {
+                DeviceLogin.UserMissing => "PLC user must be created",
+                DeviceLogin.PasswordPolicy => "Password does not meet the PLC's password policy",
+                _ => "PLC login required",
+            },
             detail: ex.Message,
             statusCode: StatusCodes.Status401Unauthorized,
             extensions: new Dictionary<string, object?>
@@ -566,6 +571,36 @@ app.MapPost("/plc/variables", (PlcVariablesRequest request, string? project, Can
     .WithName("PlcVariables")
     .WithTags("Online")
     .WithSummary("Read, write, force or unforce variables of the application running on the PLC.");
+
+app.MapPost("/dnp3/points", (Dnp3PointsRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.Dnp3PointsAsync(request, project, ct2), ct))
+    .WithName("Dnp3Points")
+    .WithTags("Protocols")
+    .WithSummary("List DNP3 outstations, data models, groups and point arrays (CODESYS DNP3 SL).");
+
+app.MapPost("/dnp3/points/update", (Dnp3PointUpdateRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.UpdateDnp3PointsAsync(request, project, ct2), ct))
+    .WithName("Dnp3PointsUpdate")
+    .WithTags("Protocols")
+    .WithSummary("Add, change or remove points of a DNP3 point array; keeps bounds and group sizes in step.");
+
+app.MapPost("/plc/log", (PlcLogRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.PlcLogAsync(request, project, ct2), ct))
+    .WithName("PlcLog")
+    .WithTags("Online")
+    .WithSummary("Read the PLC log (or another PLC logger); exception addresses are mapped to source lines.");
+
+app.MapPost("/code-position", (CodePositionRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.CodePositionAsync(request, project, ct2), ct))
+    .WithName("CodePosition")
+    .WithTags("Diagnostics")
+    .WithSummary("Map a code address (an exception's area and offset) to the POU, source line and statement.");
+
+app.MapPost("/libraries/types", (LibraryTypesRequest request, string? project, CancellationToken ct) =>
+        RunAsync(ct2 => ops.LibraryTypesAsync(request, project, ct2), ct))
+    .WithName("LibraryTypes")
+    .WithTags("Libraries")
+    .WithSummary("Types of the referenced libraries, compiled libraries included, and a type's members.");
 
 log.LogInformation(
     "CODESYS MCP server {Version} starting. REST on this Kestrel instance, MCP tools at /mcp. " +

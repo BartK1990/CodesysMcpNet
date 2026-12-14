@@ -36,6 +36,7 @@ DEFAULT_PORT = 11740
 USER_MISSING = "device_user_missing"      # the PLC has no user yet: a new one must be created
 LOGIN_REQUIRED = "device_login_required"  # the PLC has users: enter an existing login
 LOGIN_INVALID = "device_login_invalid"    # the stored login was rejected
+PASSWORD_POLICY = "device_password_policy"  # creating the first user failed: the PLC's password policy
 
 _LOGIN_HINTS = {
     USER_MISSING:
@@ -46,6 +47,12 @@ _LOGIN_HINTS = {
     LOGIN_REQUIRED:
         u"The PLC already has users and asks for a login. Ask the user to enter an EXISTING "
         u"PLC user name and password on the settings page (PLC login).",
+    PASSWORD_POLICY:
+        u"The PLC refused to create the new user because the password does not meet the PLC's "
+        u"password policy (the PLC sets the rules, e.g. minimum length and kinds of characters). "
+        u"No user was created. Ask the user to enter a STRONGER password for the new PLC user on "
+        u"the settings page (PLC login), then call plc_online with action login and "
+        u"createInitialUser true again.",
     LOGIN_INVALID:
         u"The PLC rejected the stored login. Ask the user to correct the PLC user name and "
         u"password on the settings page (PLC login).",
@@ -69,11 +76,15 @@ def classify_login_failure(dialogs, error_text, has_credentials):
     """Which login problem a failed connect or login shows, from the dialogs CODESYS opened
     (and the server declined) and the error text; None when it is not a login problem."""
     texts = [d.lower() for d in dialogs]
+    lowered = (error_text or u"").lower()
+    # Only the error text: the Add Device User dialog itself has a "Password policy" label.
+    if any(phrase in lowered for phrase in (u"password policy requirement", u"err_password_policy",
+                                            u"does not fulfill the password policy")):
+        return PASSWORD_POLICY
     if any(u"add device user" in t or u"initial user" in t for t in texts):
         return USER_MISSING
     asked = any(u"login" in t or u"password" in t or u"user name" in t or u"username" in t
                 for t in texts)
-    lowered = (error_text or u"").lower()
     refused = any(word in lowered for word in (
         u"authentication", u"authenticat", u"password", u"credentials", u"access denied",
         u"user name", u"username", u"not authorized", u"unauthorized"))
@@ -390,6 +401,13 @@ class OnlineSession(object):
         return self
 
     def __exit__(self, kind, value, traceback):
+        if getattr(self, "online_device", None) is not None:
+            try:
+                if self.online_device.connected:
+                    self.online_device.disconnect()
+            except Exception as ex:
+                log("Disconnect failed: " + mcp_io._describe(ex))
+            self.online_device = None
         if self.online_app is not None:
             try:
                 if self.online_app.is_logged_in:
@@ -451,6 +469,19 @@ class OnlineSession(object):
             raise self._explain(ex, "Login")
         if not self.online_app.is_logged_in:
             raise self._explain(None, "Login")
+
+    def connect_device(self):
+        """Connects to the PLC device without logging in to the application (enough for its
+        log); the device login uses the same credentials."""
+        device = self.online_app.get_online_device()
+        try:
+            if not device.connected:
+                log("Connecting to the PLC device")
+                device.connect()
+        except Exception as ex:
+            raise self._explain(ex, "Connecting to the PLC")
+        self.online_device = device
+        return device
 
     def _wait_for_state(self, wanted, seconds=5.0):
         """The PLC reports a state change a moment after the call returns."""

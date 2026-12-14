@@ -91,8 +91,8 @@ password here, so it never passes through the chat.
 
 ### PLC login
 
-Each project's row has a collapsible **PLC login** form (the summary reads *PLC login ✓ set*
-once credentials are stored). Enter the user name and password of the PLC the online tools
+Each project's row has a **🔑 PLC login** button that opens and closes its login form (it
+reads *PLC login ✓ set* once credentials are stored; click it again to change them). Enter the user name and password of the PLC the online tools
 connect to and click **Set**; **Forget** removes them. Like project passwords they are kept in
 memory only: never written to the settings files, never returned (the `/projects` and
 `/sessions` responses only carry `hasDeviceCredentials`), and lost on a server restart.
@@ -100,8 +100,9 @@ memory only: never written to the settings files, never returned (the `/projects
 The summary also shows what the last online call learned: *⚠ create a new PLC user* (the PLC
 has no user yet: enter the login for a new one, the **Set** button then reads **Set new
 user**), *⚠ enter your PLC login* (the PLC has users: enter an existing login), *⚠ login
-rejected*, or *✓ logged in as &lt;user&gt;*. When the PLC needs a login the section opens by
-itself with a warning. See
+rejected*, *⚠ password too weak for the PLC* (the PLC's password policy refused the new user's
+password: enter a stronger one), or *✓ logged in as &lt;user&gt;*. When the PLC needs something
+the button turns amber and the form opens by itself with a warning. See
 [Working with a PLC online](/CodesysMcpNet/guides/online/#2-enter-the-plc-login).
 
 ## CODESYS.exe path, project and profile

@@ -39,12 +39,14 @@ The first online call tells which login the PLC wants, and the settings page sho
 | `device_user_missing` | *⚠ create a new PLC user* | The PLC has no user yet (CODESYS asks to "Add Device User"). Enter the user name and password for a **new** user, then — only with the user's consent — call `plc_online` with `createInitialUser`: it creates an administrator account on the PLC from that login. |
 | `device_login_required` | *⚠ enter your PLC login* | The PLC already has users. Enter an **existing** user name and password. |
 | `device_login_invalid` | *⚠ login rejected* | The PLC rejected the stored login. Correct it. |
+| `device_password_policy` | *⚠ password too weak for the PLC* | Creating the new user failed: the password does not meet the PLC's password policy, and no user was created. The PLC sets the rules (for example a minimum length and kinds of characters). Enter a stronger password and call `plc_online` with `createInitialUser` again. |
 | `ok` | *✓ logged in as &lt;user&gt;* | Nothing: the last call logged in, as the PLC user shown. |
 
 The failing call returns the same code: HTTP `401` with `code` on REST, and an error starting
 with `[device_user_missing]` (or the other codes) for MCP clients. `/projects` and `/sessions`
 carry `plcLogin` and `plcUser`. Entering a new login clears a missing or rejected state until
-the next call tests it.
+the next call tests it; after `device_password_policy` the PLC still has no user, so the page
+shows the new login as ready to create.
 
 ## 3. Control the application
 
@@ -91,6 +93,45 @@ The result lists each expression's value (or its error) and the currently forced
 { "action": "write", "values": { "Application.GVL.xUseBigModel": "TRUE", "Application.GVL.rSet": "12.5" } }
 ```
 
+## 5. Read the PLC log and map exceptions to source
+
+`plc_log` (`POST /plc/log`) reads the PLC log like the device's **Log** page in the IDE. It goes
+through the logger service, so it works wherever the PLC stores its log, and it needs the PLC
+login like the other online tools.
+
+| Argument | Meaning |
+|---|---|
+| `minSeverity` | Lowest severity to return: `info`, `warning`, `error` or `exception`. |
+| `contains` | Text (case-insensitive) the entry text or component must contain. |
+| `maxEntries` | Most entries, newest last (default 100, max 5000). |
+| `logger` | Another logger; the response lists the PLC's `loggers`. |
+| `mapExceptions` | Map entries with a code address to source (default true). |
+
+Each entry has `id`, `timestamp`, `severity`, `component`, `infoId` and `text`; the response also
+has `logger`, `loggers`, `total` and `returned`. An entry that reports an area and offset (an
+exception) gets a `codePosition`.
+
+`code_position` (`POST /code-position`) does the same mapping on its own, without a PLC
+connection: pass `area` and `offset` (decimal, `0x..` or `16#..`) or a `text` containing
+`Area: 3, Offset: 0x58BC9`.
+
+```json
+{ "area": 3, "offset": "0x58BC9" }
+```
+
+```json
+{"area":3,"offset":363465,"offsetHex":"0x58BC9","codeSource":"downloaded",
+ "pou":"OUTSTATION_OVERVIEW_AND_DATAFLOW_ST",
+ "object":"Device/Plc Logic/Application/Outstation_Overview_and_Dataflow_ST",
+ "line":12,"column":2,"section":"implementation","statement":"initDone := TRUE;",
+ "offsetInPou":241,"positionText":"Line 12, Column 1 (Impl)"}
+```
+
+`codeSource` `downloaded` is the compile information of the code on the PLC, which CODESYS keeps
+after a download. `generated` is freshly generated code and only valid while the project is
+unchanged since the download. Addresses in compiler-generated code (POU names starting with `__`,
+e.g. `__SETUP__CALL__POU`) get a note.
+
 ## Related edits
 
 `task_update`, `variables_update`, `build_properties` (for example the compiler define
@@ -99,6 +140,5 @@ described in the [MCP tools reference](/CodesysMcpNet/reference/mcp-tools/).
 
 ## Known limits
 
-- There is no tool yet to read the PLC log or to map an exception position to source.
 - CODESYS cannot disable a task. To stop one from running its code, remove its POU calls
   (`task_update` with `pous: []`).

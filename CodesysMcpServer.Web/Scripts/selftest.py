@@ -447,6 +447,150 @@ def test_declaration_edit():
           u"VAR_GLOBAL\n\ta : INT;\nEND_VAR")
 
 
+_DNP3_EXAMPLE = u"""FUNCTION_BLOCK OutstationDataModelExample
+VAR
+	anlgInData1 : LREAL := 1.0;
+	binInData : ARRAY[0..3] OF BOOL := [FALSE, TRUE, FALSE, TRUE];
+END_VAR
+VAR_INPUT
+	/// All my AnalogInput
+	anlgIns  : ARRAY[0..7] OF DNP3.AnalogInput := [
+		(
+    Description := 'MyAnlgIn_1',
+    Number := 0,                                    // index 0, set explicitly
+    EventClass := DNP3.Constants.TMWDEFS_CLASS_MASK_ONE,
+    EnableFreeze := FALSE,                          // was TRUE: no more g31v8
+    // udiLogOptions := DNP3.OutstationLoggingOptions.Freeze,  // commented out
+    value := (
+        baseType := DNP3.AnyNumberType.TYPE_LREAL,
+        isPtr := TRUE,
+        u := (p := (pLREAL := ADR(anlgInData1)))),
+    enableWriteDeadband := TRUE
+),
+		(
+			Description := 'MyAnlgIn_2',
+			number:= 2, // choose number
+			EventClass := DNP3.Constants.TMWDEFS_CLASS_MASK_TWO
+		)
+	];
+	grpAI : DNP3.GroupAnalogInputs := (aPoints := ADR(anlgIns), numPoints := 8);
+	dataModel : DNP3.OutstationDataModel := (groupAnalogInputs := grpAI);
+END_VAR
+""".replace(u"\r", u"")
+
+
+def test_dnp3_model():
+    from dnp3_model import list_points, edit_points
+
+    print("DNP3 model")
+    listing = list_points(_DNP3_EXAMPLE)
+    check("one point array", [a["variable"] for a in listing["arrays"]], [u"anlgIns"])
+    array = listing["arrays"][0]
+    check("array header", (array["pointType"], array["block"], array["lower"], array["upper"], array["size"],
+                           array["initialized"], array["editable"], array["reason"]),
+          (u"AnalogInput", u"VAR_INPUT", 0, 7, 8, 2, True, None))
+    first, second = array["points"]
+    check("point numbers", (first["index"], first["number"], second["index"], second["number"]), (0, 0, 1, 2))
+    check("point descriptions", (first["description"], second["description"]), (u"MyAnlgIn_1", u"MyAnlgIn_2"))
+    check("field names", [f[0] for f in first["fields"]],
+          [u"Description", u"Number", u"EventClass", u"EnableFreeze", u"value", u"enableWriteDeadband"])
+    check("comments stripped", first["fields"][3], [u"EnableFreeze", u"FALSE"])
+    check("nested expression intact", first["fields"][4][1],
+          u"(baseType := DNP3.AnyNumberType.TYPE_LREAL, isPtr := TRUE, u := (p := (pLREAL := ADR(anlgInData1))))")
+    check("lower-case field name", [f[0] for f in second["fields"]], [u"Description", u"number", u"EventClass"])
+    check("group", listing["groups"], [{"variable": u"grpAI", "groupType": u"DNP3.GroupAnalogInputs",
+                                         "pointsArray": u"anlgIns", "numPoints": 8}])
+    check("data model", listing["dataModels"],
+          [{"variable": u"dataModel", "type": u"DNP3.OutstationDataModel",
+            "fields": [[u"groupAnalogInputs", u"grpAI"]]}])
+    check("no warnings", listing["warnings"], [])
+    mismatch = list_points(_DNP3_EXAMPLE.replace(u"numPoints := 8", u"numPoints := 6"))
+    check("numPoints warning", len(mismatch["warnings"]), 1)
+    outstation = list_points(u"VAR\n\tos : DNP3.Outstation;\nEND_VAR\n")
+    check("outstation", outstation["outstations"], [{"variable": u"os", "type": u"DNP3.Outstation"}])
+
+    code = u"VAR\n\tbi : ARRAY[0..199] OF DNP3.BinaryInput;\n\tbo : ARRAY[0..1] OF binaryoutput;\nEND_VAR\n"
+    coded = list_points(code)["arrays"]
+    check("code-filled array", [(a["pointType"], a["initialized"], a["editable"], a["size"]) for a in coded],
+          [(u"BinaryInput", 0, False, 200), (u"BinaryOutput", 0, False, 2)])
+    try:
+        edit_points(code, u"bi", add=[{"fields": {"Number": 1}}])
+        check("code-filled edit raises", False, True)
+    except ValueError as error:
+        check("code-filled edit raises", u"pou_update" in str(error), True)
+    try:
+        edit_points(_DNP3_EXAMPLE, u"nope", remove=[{"number": 0}])
+        check("unknown variable raises", False, True)
+    except ValueError:
+        check("unknown variable raises", True, True)
+
+    # add without Number
+    text, report = edit_points(_DNP3_EXAMPLE, u"ANLGINS", add=[{"fields": {"Description": u"'MyAnlgIn_3'"}}])
+    check("add report", (report["added"], report["size"], report["groupsUpdated"], len(report["notes"])),
+          ([3], 9, [u"grpAI"], 2))
+    last_end = _DNP3_EXAMPLE.index(u"\t\t)\n\t];") + 3
+    body = _DNP3_EXAMPLE.index(u"MyAnlgIn_1")
+    check("add keeps old text", text[body:].startswith(_DNP3_EXAMPLE[body:last_end] + u","), True)
+    check("add bounds and numPoints", (u"ARRAY[0..8] OF DNP3.AnalogInput" in text, u"numPoints := 9" in text),
+          (True, True))
+    added = list_points(text)["arrays"][0]["points"][2]
+    check("added point", (added["index"], added["number"], added["description"]), (2, 3, u"MyAnlgIn_3"))
+
+    # update by number
+    text, report = edit_points(_DNP3_EXAMPLE, u"anlgIns", update=[
+        {"number": 2, "fields": {"eventclass": u"DNP3.Constants.TMWDEFS_CLASS_MASK_ONE", "Priority": u"3"}}])
+    point = list_points(text)["arrays"][0]["points"][1]
+    check("update fields", point["fields"],
+          [[u"Description", u"'MyAnlgIn_2'"], [u"number", u"2"],
+           [u"EventClass", u"DNP3.Constants.TMWDEFS_CLASS_MASK_ONE"], [u"Priority", u"3"]])
+    check("update report", (report["updated"], report["size"], report["groupsUpdated"]), ([2], 8, []))
+    split = _DNP3_EXAMPLE.index(u"\t\t(\n\t\t\tDescription := 'MyAnlgIn_2'")
+    check("untouched element identical", text[:split], _DNP3_EXAMPLE[:split])
+
+    # removeFields
+    text, _ = edit_points(_DNP3_EXAMPLE, u"anlgIns", update=[
+        {"number": 0, "removeFields": [u"enableWriteDeadband", u"ENABLEFREEZE"]}])
+    point = list_points(text)["arrays"][0]["points"][0]
+    check("removeFields", [f[0] for f in point["fields"]], [u"Description", u"Number", u"EventClass", u"value"])
+    check("removeFields keeps other comments", u"commented out" in text and u"was TRUE" not in text, True)
+
+    # remove by index
+    text, report = edit_points(_DNP3_EXAMPLE, u"anlgIns", remove=[{"index": 0}])
+    after = list_points(text)
+    check("remove by index", ([p["number"] for p in after["arrays"][0]["points"]], report["removed"]), ([2], [0]))
+    check("remove rewrites bounds and numPoints",
+          (after["arrays"][0]["upper"], after["groups"][0]["numPoints"], report["size"]), (6, 7, 7))
+    check("remove keeps comment", u"// choose number" in text, True)
+    check("remove changes only the array", text.replace(text[text.index(u"anlgIns"):text.index(u"grpAI")], u"")
+          == _DNP3_EXAMPLE.replace(_DNP3_EXAMPLE[_DNP3_EXAMPLE.index(u"anlgIns"):_DNP3_EXAMPLE.index(u"grpAI")],
+                                   u"").replace(u"numPoints := 8", u"numPoints := 7"), True)
+
+    # errors
+    for label, kwargs in (("duplicate on add", {"add": [{"fields": {"Number": 2}}]}),
+                          ("duplicate on update", {"update": [{"number": 0, "fields": {"Number": u"2"}}]}),
+                          ("unknown selector", {"remove": [{"number": 99}]}),
+                          ("remove all", {"remove": [{"number": 0}, {"number": 2}]})):
+        try:
+            edit_points(_DNP3_EXAMPLE, u"anlgIns", **kwargs)
+            check(label + " raises", False, True)
+        except ValueError:
+            check(label + " raises", True, True)
+
+    # comments and strings that look like syntax, CRLF
+    tricky = (u"VAR\n\tbi : ARRAY[0..3] OF dnp3.binaryinput := [\n"
+              u"\t\t(Description := 'a,(b', Number := 5), // oops ), and , here\n"
+              u"\t\t(* block ), [ comment *)\n"
+              u"\t\t(Description := \"x]y\", Number := 6)\n\t];\nEND_VAR\n")
+    points = list_points(tricky)["arrays"][0]
+    check("tricky parse", (points["pointType"], [(p["number"], p["description"]) for p in points["points"]]),
+          (u"BinaryInput", [(5, u"a,(b"), (6, u"x]y")]))
+    crlf = tricky.replace(u"\n", u"\r\n")
+    text, report = edit_points(crlf, u"bi", add=[{"fields": {"Description": u"'c'"}}], remove=[{"number": 5}])
+    check("crlf preserved", (u"\n" in text.replace(u"\r\n", u""), report["added"], report["size"]), (False, [7], 4))
+    check("crlf result", [p["number"] for p in list_points(text)["arrays"][0]["points"]], [6, 7])
+    check("bare dnp3 name only when exact", list_points(u"VAR\n\tx : ARRAY[0..1] OF AnalogInputs;\nEND_VAR\n")["arrays"], [])
+
+
 def test_online_helpers():
     import online_api
 
@@ -464,6 +608,12 @@ def test_online_helpers():
     check("login: asked, stored rejected", c([u"Login to device"], u"", True), online_api.LOGIN_INVALID)
     check("login: refused without dialog", c([], u"Authentication failed", True), online_api.LOGIN_INVALID)
     check("login: other failure", c([], u"Timeout while connecting", True), None)
+    # As CODESYS 3.5 SP22 reports it when the PLC refuses a weak first-user password.
+    check("login: password policy", c([], u"Exception: Login failed: Unable to connect to the device for item "
+          u"'Device.Application' due to the following reason: Password does not fulfill the password policy "
+          u"requirements.Do you want to continue with the items?", True), online_api.PASSWORD_POLICY)
+    check("login: policy label in dialog is not a refusal",
+          c([u"Add Device User: Password policy Default group Confirm password"], u"", True), online_api.USER_MISSING)
     check("app prefix dropped", online_api.strip_application(u"Application.PLC_PRG.x", u"Application"), u"PLC_PRG.x")
     check("app prefix case", online_api.strip_application(u" application.GVL.x ", u"Application"), u"GVL.x")
     check("no app prefix", online_api.strip_application(u"PLC_PRG.x", u"Application"), u"PLC_PRG.x")
@@ -481,11 +631,51 @@ def test_dialog_guard():
     check("no window to post to", dialog_guard._post(0, dialog_guard.WM_CLOSE), False)
 
 
+def test_codesys_internals():
+    print("[codesys internals]")
+    import codesys_internals as ci
+    check("number dec", ci.parse_number(u"316960"), 316960)
+    check("number 0x", ci.parse_number(u"0x4D60C"), 0x4D60C)
+    check("number 16#", ci.parse_number(u"16#4D_60C"), 0x4D60C)
+    check("number h", ci.parse_number(u"4D60Ch"), 0x4D60C)
+    check("number bare hex", ci.parse_number(u"4D60C"), 0x4D60C)
+    check("log line", ci.parse_code_position(u"Exception: AccessViolation, Area: 3, Offset: 0x4D60C (PLC_PRG)"), (3, 0x4D60C))
+    check("log line upper", ci.parse_code_position(u"AREA=3 OFFSET=16#10"), (3, 16))
+    check("no address", ci.parse_code_position(u"Application started"), None)
+    check("runtime source position", ci.parse_code_position(
+        u"*SOURCEPOSITION* App=[<app>Application</app>] area=<area>3</area>, offset=<off>691967</off>"), (3, 691967))
+    check("position text", ci.parse_position_text(u"Line 12, Column 1 (Impl)"),
+          {"line": 12, "column": 1, "section": u"implementation"})
+    check("position text decl", ci.parse_position_text(u"Line 3 (Decl)")["section"], u"declaration")
+    check("library by title", ci.library_matches(u"dnp3, 2.0.0.0 (codesys)", u"DNP3"), True)
+    check("library other", ci.library_matches(u"cmpdnp3 implementation, 2.0.0.0 (codesys gmbh)", u"DNP3"), False)
+    check("wildcard", ci.wildcard(u"AnalogInput", u"*input"), True)
+    check("substring", ci.wildcard(u"AnalogInput", u"log"), True)
+    entry = ci.normalize_log_entry({"ID": 7, "Severity": 8, "ComponentName": u" CmpApp ",
+                                    "Info": u" Exception: AccessViolation "})
+    check("log entry", (entry["id"], entry["severity"], entry["component"], entry["text"]),
+          (7, u"exception", u"CmpApp", u"Exception: AccessViolation"))
+    check("severity warning", ci.severity_name(2), u"warning")
+    check("severity by name", ci.severity_name(u"LOG_ERROR"), u"error")
+
+    import dnp3_model
+    base = (u"FUNCTION_BLOCK X\nVAR_INPUT\n\tbinIns : ARRAY[0..1] OF DNP3.BinaryInput := "
+            u"[(Description := 'a', Number := 0), (Description := 'b', Number := 1)];\n"
+            u"\tnumBinIns : UINT := %s;\n"
+            u"\tgrpBinIns : DNP3.GroupBinaryInputs := (aPoints:=ADR(binIns), numPoints:=numBinIns);\nEND_VAR\n")
+    text, report = dnp3_model.edit_points(base % u"2", u"binIns", add=[{"fields": {"Description": u"'c'"}}])
+    check("count constant rewritten", u"numBinIns : UINT := 3;" in text and report["groupsUpdated"] == [u"grpBinIns"], True)
+    text, report = dnp3_model.edit_points(base % u"SIZEOF(binIns) / SIZEOF(binIns[0])", u"binIns",
+                                          add=[{"fields": {"Description": u"'c'"}}])
+    check("count constant follows sizeof", any(u"follows the array size" in n for n in report["notes"]), True)
+
+
 def main():
     for test in (test_gvl, test_struct, test_enum, test_alias, test_pou_kind, test_round_trips,
                  test_name_filter, test_search, test_interval, test_duplicates, test_libraries, test_recipes,
                  test_message_position, test_telecontrol_append, test_codesys_telecontrol,
-                 test_dialog_guard, test_declaration_edit, test_online_helpers):
+                 test_dialog_guard, test_declaration_edit, test_dnp3_model, test_online_helpers,
+                 test_codesys_internals):
         test()
 
     print("")

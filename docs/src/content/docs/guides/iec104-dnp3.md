@@ -158,14 +158,34 @@ data model are function block instances in your application. The DNP3 ETH device
 only links the outstation to the Ethernet adapter. For an outline, see the CODESYS DNP3 example
 `Outstation_Overview_and_Dataflow_ST` in the package examples.
 
-To create, change or delete points, edit the data model code with the POU tools:
+DNP3 SL points are elements of `ARRAY[..] OF DNP3.<PointType>` declarations with initializers, e.g.
+`anlgIns : ARRAY[0..7] OF DNP3.AnalogInput := [(Description := 'MyAnlgIn_1', Number := 0, …), …]`.
+Use `dnp3_points` and `dnp3_point_update` to list and change them:
 
-1. Find the data model, e.g. `search_text` with `pattern` `DNP3\.(AnalogInput|BinaryInput)` and `regex: true`.
-2. Read it with `pou_content`. Points are array elements such as
-   `anlgIns : ARRAY[0..7] OF DNP3.AnalogInput := [(Description := 'P_total', Number := 0, …), …]`.
-3. Change the array bounds and initializers with `pou_update`. Keep `Number` (the DNP3 point
-   index) unique per point type, and give `value` a pointer to the application variable.
+1. `dnp3_points` lists, per POU/GVL/DUT, the point arrays (`variable`, `pointType`, bounds,
+   `editable`, `warnings` and the `points` with `index`, `number`, `description` and `fields`),
+   the groups (`DNP3.Group*`, with `pointsArray` and `numPoints`), data models and outstations.
+   Narrow it with `object` or `variable`; `includePoints: false` lists only the structure.
+2. `library_types` with `{"type":"DNP3.BinaryInput"}` lists the point type's fields (including
+   inherited ones such as `Number`, `Description`, `EventClass`), also from the compiled `DNP3` library.
+3. `dnp3_point_update` changes one array: `add`, `update` and `remove` (applied in that order)
+   select points by `number` or `index`; field values are ST expressions.
 4. Run `compile` to check the result.
+
+```json
+{"variable":"binIns",
+ "add":[{"fields":{"Description":"'Pump 1 running'","pValue":"ADR(binInData[3])"}}],
+ "update":[{"number":10,"fields":{"EventClass":"DNP3.Constants.TMWDEFS_CLASS_MASK_TWO"}}]}
+```
+
+A new point gets `Number` max+1 unless you give one; numbers must stay unique. The array's upper
+bound is rewritten, and so is `numPoints` of every group with `aPoints := ADR(array)`: a
+constant initialized with `SIZEOF(array)/SIZEOF(array[0])` follows automatically (the result
+notes it), an integer-literal constant is rewritten. Untouched points keep their exact text, and
+the project is saved.
+
+Arrays without an initializer (filled in code, like `bi : ARRAY[0..199] OF DNP3.BinaryInput`
+in a big data model) are listed with `editable: false`; change those with `pou_update`.
 
 A new Ethernet outstation needs a DNP3 ETH device helper, an outstation configuration and a
 data model, all connected in ST.

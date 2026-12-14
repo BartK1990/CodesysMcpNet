@@ -35,7 +35,8 @@ A few things differ from a project:
   `EasyModbusLib 1.0.11`.
 
 Compiled libraries (`.compiled-library`, `.compiled-library-v3`) carry no source and cannot be
-configured. Use the library's source `.library` file instead.
+configured. Use the library's source `.library` file instead, or read their types with
+[`library_types`](#reading-library-types-including-compiled-libraries).
 
 :::caution
 While its session runs, CODESYS keeps the library open, just as it does with a project. Close
@@ -59,3 +60,20 @@ Pass a title, placeholder or namespace from that list as the `library` argument 
 tool then reads that library's source file. Only source libraries can be read this way. To
 change a library, configure its `.library` file as a project
 (see [Editing a library](#editing-a-library)).
+
+## Reading library types, including compiled libraries
+
+`library_types` (`POST /libraries/types`) reads CODESYS's precompiled type signatures, so it
+works for compiled libraries (`.compiled-library`) too, where `dut_content` and the other read
+tools only read source libraries.
+
+- List: `{"library":"DNP3","filter":"*Input"}` returns
+  `{total, offset, types: [{name, kind, library}], nextOffset?}`. `filter` is a wildcard or
+  substring; page with `offset` and `maxTypes`.
+- One type: `{"type":"DNP3.BinaryInput"}` returns its members with section (`VAR_INPUT`,
+  `PROPERTY`, ...), type (for example `POINTER TO BOOL`), initial value and comment. Inherited
+  members, such as `Number`, `Description` and `EventClass` from the base type `Point`, are
+  marked `inheritedFrom`.
+
+`library` is a title, title and version, or the full reference text from `libraries`.
+
