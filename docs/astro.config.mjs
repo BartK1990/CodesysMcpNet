@@ -41,6 +41,7 @@ export default defineConfig({
             'guides/modbus',
             'guides/telecontrol',
             'guides/iec104-dnp3',
+            'guides/online',
             'guides/windows-service',
           ],
         },

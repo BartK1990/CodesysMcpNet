@@ -24,6 +24,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
 
     private readonly IOptionsMonitor<CodesysOptions> _options;
     private readonly ProjectPasswords _passwords;
+    private readonly DeviceCredentials _deviceCredentials;
     private readonly ILogger _logger;
     private readonly ILogger _sessionLogger;
     private readonly IDisposable? _changeSubscription;
@@ -33,10 +34,12 @@ public sealed class CodesysSessionPool : IAsyncDisposable
     public CodesysSessionPool(
         IOptionsMonitor<CodesysOptions> options,
         ProjectPasswords passwords,
+        DeviceCredentials deviceCredentials,
         ILoggerFactory loggerFactory)
     {
         _options = options;
         _passwords = passwords;
+        _deviceCredentials = deviceCredentials;
         _logger = loggerFactory.CreateLogger<CodesysSessionPool>();
         _sessionLogger = loggerFactory.CreateLogger<CodesysSession>();
         _changeSubscription = options.OnChange(_ => PruneInBackground());
@@ -74,6 +77,9 @@ public sealed class CodesysSessionPool : IAsyncDisposable
             ProjectPath = project.Path,
             PasswordNeeded = _passwords.Needed(project.Path),
             HasPassword = _passwords.Has(project.Path),
+            HasDeviceCredentials = _deviceCredentials.Has(project.Path),
+            PlcLogin = _deviceCredentials.Status(project.Path)?.State,
+            PlcUser = _deviceCredentials.Status(project.Path)?.PlcUser,
         };
 
     /// <summary>Records a session-level failure (e.g. a failed warm-up) for the status display.</summary>

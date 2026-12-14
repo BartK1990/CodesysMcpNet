@@ -3033,8 +3033,8 @@ def _same_path(left, right):
 # Declaration text generation
 # ===========================================================================
 
-def build_gvl_declaration(variables):
-    lines = [u"{attribute 'qualified_only'}", u"VAR_GLOBAL"]
+def build_gvl_declaration(variables, qualified_only=True):
+    lines = ([u"{attribute 'qualified_only'}"] if qualified_only else []) + [u"VAR_GLOBAL"]
     for variable in variables or []:
         lines.append(u"\t" + _variable_line(variable))
     lines.append(u"END_VAR")

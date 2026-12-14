@@ -20,3 +20,13 @@ the configured project or source library. It does not rewrite references. Use `c
 to check the remaining code.
 
 The REST counterparts take the inner `request` object directly as the POST body.
+
+## Smaller edits
+
+- `variables_update` adds, changes or removes single variables of a GVL or POU declaration
+  without resending it (comments, pragmas and formatting stay). `gvl_create` adds
+  `{attribute 'qualified_only'}` by default; pass `qualifiedOnly: false` for plain names.
+- `task_update` creates, changes or deletes tasks and their POU calls. CODESYS cannot disable a
+  task: remove its calls instead (`pous: []`).
+- `build_properties` sets compiler defines (e.g. `DNP3_LogErrors` on the application), exclude
+  from build and similar properties; `project_copy` saves a copy of the `.project` next to it.

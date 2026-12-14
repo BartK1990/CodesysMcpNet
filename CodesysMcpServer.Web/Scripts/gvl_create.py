@@ -25,6 +25,7 @@ def handler(request):
     name = require(request, "name")
     parent_path = request.get("parentPath")
     variables = request.get("variables") or []
+    qualified_only = request.get("qualifiedOnly", True) is not False
 
     app = Application()
     project = app.OpenProject(project_path)
@@ -33,7 +34,9 @@ def handler(request):
     gvl = project.CreateGvl(name=name, parent_path=parent_path)
 
     if variables:
-        gvl.SetText(declaration=build_gvl_declaration(variables))
+        gvl.SetText(declaration=build_gvl_declaration(variables, qualified_only))
+    elif not qualified_only:
+        gvl.SetText(declaration=build_gvl_declaration([], False))
 
     project.Save()
 

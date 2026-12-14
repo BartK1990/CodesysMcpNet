@@ -405,6 +405,72 @@ def test_codesys_telecontrol():
           [u"MappingList", u"CIEC60870S_Configuration", u"EnumList", u"ExtendetData"])
 
 
+def test_declaration_edit():
+    from declaration_edit import edit_declaration
+
+    print("Declaration edit")
+    gvl = (u"{attribute 'qualified_only'}\nVAR_GLOBAL\n\txA : BOOL; // first\n\tiB : INT := 5;\n"
+           u"\tc1, c2 : REAL;\nEND_VAR\nVAR_GLOBAL CONSTANT\n\tMAX : INT := 10;\nEND_VAR\n")
+    text, report = edit_declaration(
+        gvl, remove=[u"xA", u"c1"], update=[{"name": u"iB", "initialValue": u"7", "comment": u"bee"}],
+        add=[{"name": u"xNew", "type": u"BOOL"}, {"name": u"MIN", "type": u"INT", "initialValue": u"0",
+                                                  "qualifiers": u"constant"},
+             {"name": u"rRet", "type": u"REAL", "qualifiers": u"RETAIN"}],
+        default_block=u"VAR_GLOBAL")
+    check("gvl edited", text, u"{attribute 'qualified_only'}\nVAR_GLOBAL\n\tiB : INT := 7; // bee\n\tc2 : REAL;\n"
+                              u"\txNew : BOOL;\nEND_VAR\nVAR_GLOBAL CONSTANT\n\tMAX : INT := 10;\n\tMIN : INT := 0;\n"
+                              u"END_VAR\nVAR_GLOBAL RETAIN\n\trRet : REAL;\nEND_VAR\n")
+    check("report", report, {"added": [u"xNew", u"MIN", u"rRet"], "updated": [u"iB"], "removed": [u"xA", u"c1"]})
+    check("parsed after edit", [v["name"] for v in gvl_variables(text)], [u"iB", u"c2", u"xNew", u"MAX", u"MIN", u"rRet"])
+
+    pou = u"FUNCTION_BLOCK FB\nVAR_INPUT\n    xIn : BOOL;\nEND_VAR\nVAR\nEND_VAR\n"
+    text, _ = edit_declaration(pou, add=[{"name": u"x", "type": u"INT"},
+                                         {"name": u"y", "type": u"INT", "block": u"VAR_INPUT"},
+                                         {"name": u"o", "type": u"BOOL", "block": u"VAR_OUTPUT"}])
+    check("pou blocks", text, u"FUNCTION_BLOCK FB\nVAR_INPUT\n    xIn : BOOL;\n    y : INT;\nEND_VAR\nVAR\n\tx : INT;\n"
+                              u"END_VAR\nVAR_OUTPUT\n\to : BOOL;\nEND_VAR\n")
+    text, _ = edit_declaration(u"VAR_GLOBAL\n\ta : INT; b : INT; (* keep *)\nEND_VAR", remove=[u"a"],
+                               update=[{"name": u"b", "type": u"DINT", "initialValue": u""}])
+    check("same-line statements", text, u"VAR_GLOBAL\n\tb : DINT; (* keep *)\nEND_VAR")
+    text, _ = edit_declaration(u"VAR_GLOBAL\n\tx AT %IX0.0 : BOOL := TRUE; // in\nEND_VAR",
+                               update=[{"name": u"x", "comment": u""}])
+    check("address kept, comment cleared", text, u"VAR_GLOBAL\n\tx AT %IX0.0 : BOOL := TRUE;\nEND_VAR")
+    for label, call in (("duplicate add", lambda: edit_declaration(gvl, add=[{"name": u"iB", "type": u"INT"}])),
+                        ("unknown remove", lambda: edit_declaration(gvl, remove=[u"nope"])),
+                        ("update in list", lambda: edit_declaration(gvl, update=[{"name": u"c1", "type": u"INT"}]))):
+        try:
+            call()
+            check(label + " raises", False, True)
+        except (ValueError, LookupError):
+            check(label + " raises", True, True)
+    check("gvl without qualified_only", api.build_gvl_declaration([{"name": u"a", "type": u"INT"}], False),
+          u"VAR_GLOBAL\n\ta : INT;\nEND_VAR")
+
+
+def test_online_helpers():
+    import online_api
+
+    print("Online helpers")
+    check("ip from address", online_api._ip_of(u"0C47.1000.2DDC.7F00.0001"), u"127.0.0.1:11740")
+    check("ip from LAN address", online_api._ip_of(u"3001.1000.2DDC.C0A8.0037"), u"192.168.0.55:11740")
+    check("no ip", online_api._ip_of(u"0001"), None)
+    check("operating flags", online_api.operation_flags(u"program_loaded, bootproject_valid"),
+          [u"program_loaded", u"bootproject_valid"])
+    check("numeric operating flags", online_api.operation_flags(4097),
+          [u"program_loaded", u"bootproject_valid"])
+    c = online_api.classify_login_failure
+    check("login: no user on plc", c([u"Add Device User - The device has no user yet"], u"", True), online_api.USER_MISSING)
+    check("login: asked, nothing stored", c([u"Device user logon: enter user name and password"], u"", False), online_api.LOGIN_REQUIRED)
+    check("login: asked, stored rejected", c([u"Login to device"], u"", True), online_api.LOGIN_INVALID)
+    check("login: refused without dialog", c([], u"Authentication failed", True), online_api.LOGIN_INVALID)
+    check("login: other failure", c([], u"Timeout while connecting", True), None)
+    check("app prefix dropped", online_api.strip_application(u"Application.PLC_PRG.x", u"Application"), u"PLC_PRG.x")
+    check("app prefix case", online_api.strip_application(u" application.GVL.x ", u"Application"), u"GVL.x")
+    check("no app prefix", online_api.strip_application(u"PLC_PRG.x", u"Application"), u"PLC_PRG.x")
+    check("numeric operating flags as text", online_api.operation_flags(u"4097"),
+          [u"program_loaded", u"bootproject_valid"])
+
+
 def test_dialog_guard():
     import dialog_guard
 
@@ -419,7 +485,7 @@ def main():
     for test in (test_gvl, test_struct, test_enum, test_alias, test_pou_kind, test_round_trips,
                  test_name_filter, test_search, test_interval, test_duplicates, test_libraries, test_recipes,
                  test_message_position, test_telecontrol_append, test_codesys_telecontrol,
-                 test_dialog_guard):
+                 test_dialog_guard, test_declaration_edit, test_online_helpers):
         test()
 
     print("")

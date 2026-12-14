@@ -174,6 +174,16 @@
   .session-password[hidden] { display: none; }
   .session-password .hint { margin: 0 0 0.35rem; color: var(--warn); font-weight: 600; }
   .session-password .field-row button { padding: 0.45rem 1rem; }
+  .session-plc { margin-top: 0.4rem; font-size: 0.9rem; }
+  .session-plc summary { cursor: pointer; color: var(--muted); }
+  .session-plc form { margin-top: 0.4rem; }
+  .session-plc .field-row button { padding: 0.45rem 1rem; }
+  .session-plc .hint { margin: 0 0 0.35rem; font-weight: 600; }
+  .session-plc .hint.warn { color: var(--warn); }
+  .session-plc input[type=text] {
+    flex: 1; min-width: 0; padding: 0.5rem 0.7rem; border: 1px solid var(--border);
+    border-radius: 8px; background: transparent; color: var(--fg); font: inherit;
+  }
   input[type=password] {
     flex: 1;
     min-width: 0;
@@ -851,9 +861,28 @@
     passwordLine.append(passwordInput, unlock);
     passwordForm.append(passwordHint, passwordLine);
 
+    // PLC user name and password for the online tools (plc_online, plc_variables).
+    const plc = el('details', 'session-plc');
+    const plcSummary = el('summary', '', 'PLC login');
+    const plcForm = el('form');
+    const plcLine = el('div', 'field-row');
+    const plcUser = Object.assign(document.createElement('input'), {
+      type: 'text', placeholder: 'PLC user name', autocomplete: 'off',
+    });
+    const plcPassword = Object.assign(document.createElement('input'), {
+      type: 'password', placeholder: 'PLC password', autocomplete: 'new-password',
+    });
+    const plcSave = Object.assign(el('button', '', 'Set'), { type: 'submit' });
+    const plcForget = Object.assign(el('button', 'btn-secondary', 'Forget'), { type: 'button' });
+    const plcNotice = el('p', 'hint');
+    const plcHint = el('div', 'status', 'Used by the online tools to log in to this project\'s PLC. Kept in memory only: enter it again after the server restarts.');
+    plcLine.append(plcUser, plcPassword, plcSave, plcForget);
+    plcForm.append(plcNotice, plcLine, plcHint);
+    plc.append(plcSummary, plcForm);
+
     actions.append(start, stop);
     head.append(dot, name, tag, state, actions);
-    row.append(head, detail, error, passwordForm);
+    row.append(head, detail, error, passwordForm, plc);
 
     start.addEventListener('click', () => sessionAction(path, 'start'));
     stop.addEventListener('click', () => {
@@ -862,7 +891,36 @@
       if (confirm(msg)) sessionAction(path, 'stop');
     });
 
-    const r = { row, dot, name, tag, state, start, stop, detail, error, passwordForm, passwordHint, passwordInput, unlock, enabled: false };
+    const r = { row, dot, name, tag, state, start, stop, detail, error, passwordForm, passwordHint, passwordInput, unlock, plc, plcSummary, plcNotice, plcSave, plcLogin: undefined, enabled: false };
+
+    async function setPlcLogin(username, password) {
+      plcSave.disabled = plcForget.disabled = true;
+      try {
+        const res = await fetch('/projects/device-credentials', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ project: path, username, password }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          actionErrors.set(path, data.detail || `Could not set the PLC login (HTTP ${res.status}).`);
+          return;
+        }
+        actionErrors.delete(path);
+        plcUser.value = '';
+        plcPassword.value = '';
+      } catch {
+        actionErrors.set(path, 'Could not reach the server.');
+      } finally {
+        plcSave.disabled = plcForget.disabled = false;
+        refreshSessions();
+      }
+    }
+    plcForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (plcUser.value.trim()) setPlcLogin(plcUser.value.trim(), plcPassword.value);
+    });
+    plcForget.addEventListener('click', () => setPlcLogin('', ''));
 
     passwordForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -917,6 +975,56 @@
   }
 
   // Renders one session row; returns the state shown (including our own pending action).
+  // The PLC login section says whether a NEW PLC user has to be created or an EXISTING login
+  // entered, from what the last online call learned (s.plcLogin) and whether a login is set.
+  function renderPlcLogin(r, s) {
+    const set = s.hasDeviceCredentials;
+    let summary, notice = '', warn = false, button = 'Set';
+    switch (s.plcLogin) {
+      case 'device_user_missing':
+        button = 'Set new user';
+        if (set) {
+          summary = 'PLC login ✓ new user ready to create';
+          notice = 'The PLC has no user yet. The login you entered becomes its first user (administrator) '
+            + 'when the next online call creates it (plc_online, login with createInitialUser).';
+        } else {
+          summary = 'PLC login ⚠ create a new PLC user';
+          notice = '⚠ The PLC has no user yet. Enter the user name and password for a NEW PLC user '
+            + '(administrator); it is created on the next login with createInitialUser.';
+          warn = true;
+        }
+        break;
+      case 'device_login_required':
+        summary = 'PLC login ⚠ enter your PLC login';
+        notice = '⚠ The PLC already has users and asks for a login. Enter an EXISTING PLC user name and password.';
+        warn = true;
+        break;
+      case 'device_login_invalid':
+        summary = 'PLC login ⚠ login rejected';
+        notice = '⚠ The PLC rejected the login. Enter the correct user name and password of an EXISTING PLC user.';
+        warn = true;
+        break;
+      case 'ok':
+        summary = s.plcUser ? `PLC login ✓ logged in as ${s.plcUser}` : 'PLC login ✓ logged in';
+        notice = s.plcUser ? `The last online call was logged in to the PLC as “${s.plcUser}”.` : '';
+        break;
+      default:
+        summary = set ? 'PLC login ✓ set (not used yet)' : 'PLC login (for the online tools)';
+        notice = set
+          ? ''
+          : 'The first online call tells whether the PLC already has users (enter an existing login) '
+            + 'or none yet (enter the login for a new user).';
+    }
+    r.plcSummary.textContent = summary;
+    r.plcNotice.textContent = notice;
+    r.plcNotice.hidden = !notice;
+    r.plcNotice.classList.toggle('warn', warn);
+    r.plcSave.textContent = button;
+    // Open the section when the PLC newly needs something from the user.
+    if (warn && r.plcLogin !== s.plcLogin) r.plc.open = true;
+    r.plcLogin = s.plcLogin;
+  }
+
   function renderRow(r, s, isDefault, multi) {
     const pending = pendingActions.get(s.projectPath);
     let state = s.state;
@@ -944,6 +1052,8 @@
     r.passwordHint.textContent = s.passwordNeeded === 'password_invalid'
       ? '🔒 The password was rejected. Enter the correct one.'
       : '🔒 This project is password protected. Enter its password to open it.';
+
+    renderPlcLogin(r, s);
 
     r.start.hidden = !s.enabled;
     r.stop.hidden = !s.enabled;

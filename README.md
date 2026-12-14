@@ -130,7 +130,15 @@ Every operation below acts on the default project configured on the
 | POST | `/object/delete` | `{ path }` — delete a code object and its children, then save |
 | POST | `/recipes/update` | `{ definition, application?, create?, variables?: [{variable,name?,comment?,minValue?,maxValue?}], removeVariables?, recipes?: [{name,values?}], removeRecipes? }` |
 | POST | `/pou/create`    | `{ name, type, language, returnType?, parentPath?, declaration?, implementation? }` |
-| POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}] }` |
+| POST | `/gvl/create`    | `{ name, parentPath?, variables?: [{name,type,initialValue?,comment?}], qualifiedOnly? (default true: adds `{attribute 'qualified_only'}`) }` |
+| POST | `/variables/update` | `{ name, add?: [{name,type,initialValue?,comment?,block?,qualifiers?}], update?: [{name,type?,initialValue?,comment?}], remove? }` — add, change or remove single variables of a GVL or POU declaration |
+| POST | `/tasks/update` | `{ task, create?, delete?, kind?, priority?, interval?, intervalUnit?, event?, externalEvent?, watchdog?, pous?, addPous?, removePous?, allowDuplicates?, application? }` — create, change or delete a task and its POU calls |
+| POST | `/build-properties` | `{ target, compilerDefines?, excludeFromBuild?, external?, linkAlways?, enableSystemCall? }` — `target` is `project` or an object path; with no property it reads the current values |
+| POST | `/project/copy` | `{ fileName, overwrite? }` — copy the `.project` file next to the original |
+| POST | `/boot-application` | `{ outputDirectory?, application? }` — write `<application>.app` and `.crc` offline (see [Online access](#online-access)) |
+| POST | `/plc/connection` | `{ gateway?, ipAddress?, port?, address?, deviceName?, scan?, device?, application? }` — read or set the PLC's communication settings |
+| POST | `/plc/online` | `{ action, start?, bootApplication?, onlineChangeOnly?, resetKind?, deleteForeignApplications?, createInitialUser?, timeoutSeconds?, application? }` — `action`: `status`, `login`, `download`, `online_change`, `start`, `stop`, `reset`, `boot_application` |
+| POST | `/plc/variables` | `{ action, expressions?, values?, restore?, application? }` — `action`: `read`, `write`, `force`, `unforce` |
 | POST | `/modbus/create` | `{ name, parentPath, kind, version }` — [add a CODESYS Modbus device](docs/src/content/docs/guides/modbus.md). |
 | GET | `/modbus/channels`, `/modbus/mappings` | `path` — inspect polling channels or I/O variable mappings. |
 | POST | `/modbus/channel/write`, `/modbus/mapping/set` | [Edit/remove channels and assign or clear register bindings](docs/src/content/docs/guides/modbus.md). |
@@ -149,6 +157,7 @@ Every operation below acts on the default project configured on the
 | GET  | `/projects`      | – (configured projects, default first, with their session state) |
 | GET  | `/sessions`      | – (session status of every configured project) |
 | POST | `/projects/password` | `{ project?, password }` (password of a password-protected project; memory only, empty forgets it) |
+| POST | `/projects/device-credentials` | `{ project?, username, password }` (PLC login for the online tools; memory only, empty `username` forgets it) |
 | GET  | `/session`       | – (persistent CODESYS status) |
 | POST | `/session/start` | – (start CODESYS and open the project) |
 | POST | `/session/stop`  | – (stop CODESYS, releasing the project file) |
@@ -156,7 +165,9 @@ Every operation below acts on the default project configured on the
 Status codes: `200` success, `400` invalid request, no project configured, `project` names
 no configured project, or the project file doesn't exist, `401` the project is password
 protected and its password is missing (`code: password_required`) or wrong
-(`password_invalid`) — enter it on the settings page, `502` the script failed (the
+(`password_invalid`) — enter it on the settings page — or, for the online endpoints, the PLC
+login is needed (`device_user_missing`: the PLC has no user yet, create one;
+`device_login_required`: enter an existing login; `device_login_invalid`: rejected), `502` the script failed (the
 ProblemDetails body carries `script`, `exitCode`, `pythonTraceback` and `stderr`), `499`
 client disconnected mid-run.
 
@@ -191,6 +202,14 @@ REST routes:
 | `pou_create` | `POST /pou/create` |
 | `object_delete` | `POST /object/delete` |
 | `gvl_create` | `POST /gvl/create` |
+| `variables_update` | `POST /variables/update` |
+| `task_update` | `POST /tasks/update` |
+| `build_properties` | `POST /build-properties` |
+| `project_copy` | `POST /project/copy` |
+| `boot_application` | `POST /boot-application` |
+| `plc_connection` | `POST /plc/connection` |
+| `plc_online` | `POST /plc/online` |
+| `plc_variables` | `POST /plc/variables` |
 | `modbus_create` | `POST /modbus/create` |
 | `modbus_channels`, `modbus_channel_write` | `GET /modbus/channels`, `POST /modbus/channel/write` |
 | `modbus_mappings`, `modbus_mapping_set` | `GET /modbus/mappings`, `POST /modbus/mapping/set` |
@@ -255,6 +274,40 @@ The Scripting Engine has no API for System Events, so this goes through the task
 configuration's internal object model (the same calls the IDE's editor makes). It was verified
 against CODESYS 3.5 SP21 Patch 3; on a version without that model the call fails and
 `task_config` reports `systemEventsError` instead of the lists.
+
+### Online access
+
+The online tools work on the PLC the project's device points to. Each call connects through the
+gateway, acts and logs out again; credential prompts are disabled and every dialog CODESYS
+opens is declined (Cancel/No/Close) and reported in the error.
+
+1. `plc_connection` shows the communication settings (gateway and device address) and sets
+   them: `ipAddress` (and `port`, default 11740), `address` or `deviceName`; `scan` lists PLCs
+   the gateway finds. A soft PLC in a Docker container is behind NAT and is **not found by a
+   scan**: set `ipAddress` to e.g. `127.0.0.1` with the published port `11740`.
+2. Enter the PLC's user name and password in the **PLC login** form of the project's row in the
+   session card on the settings page (**Set** / **Forget**). Like project passwords they are
+   kept in memory only; never type them in chat. The form says which login the PLC wants, as
+   learned by the last online call: *create a new PLC user* (the PLC has no user yet — with the
+   user's consent `plc_online` with `createInitialUser` creates an administrator from that
+   login), *enter your PLC login* (an existing user), *login rejected*, or *logged in as
+   &lt;user&gt;*. Failing calls return the same codes (`device_user_missing`,
+   `device_login_required`, `device_login_invalid`).
+3. `plc_online` runs one command: `status` (application state, operating-state flags, forced
+   expressions), `download` (compile, full download, start, create the boot application on the
+   PLC), `online_change` (falls back to a full download unless `onlineChangeOnly`), `start`,
+   `stop`, `reset` (`resetKind` warm, cold or origin) and `boot_application`.
+4. `plc_variables` reads, writes, forces and unforces variables of the application running on
+   the PLC (it must be the project's current one: download first). Expressions are fully
+   qualified (`Application.GVL.xRun`), values IEC literals as text (`TRUE`, `12.5`, `T#1S`).
+
+`boot_application` is the offline variant: it writes `<application>.app` and `.crc` into a
+folder inside the project's folder (default `BootApplication`) without any PLC; copy them to the
+PLC's `PlcLogic/<application>/` folder.
+
+Known limits: there is no tool yet to read the PLC log or to map an exception position to
+source. CODESYS cannot disable a task: remove its POU calls instead (`task_update` with
+`pous: []`). See the [online guide](docs/src/content/docs/guides/online.mdx).
 
 ### Library files as projects
 

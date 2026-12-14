@@ -11,8 +11,17 @@ namespace CodesysMcpServer.Web.Services;
 /// its password — the user has to enter it on the settings page; null otherwise.
 /// </param>
 /// <param name="HasPassword">Whether a password was entered for this project (it is never returned).</param>
+/// <param name="HasDeviceCredentials">Whether a PLC user name and password were entered for this project's PLC.</param>
+/// <param name="PlcLogin">
+/// What the last online call learned about the PLC login: <c>device_user_missing</c> (the PLC has
+/// no user yet, a new one must be created), <c>device_login_required</c> (enter an existing
+/// login), <c>device_login_invalid</c> (the entered login was rejected), <c>ok</c>, or null
+/// (no online call yet, or a new login entered since).
+/// </param>
+/// <param name="PlcUser">The PLC user the last successful online call was logged in as.</param>
 public sealed record ProjectSummary(
-    string Name, string Path, string Kind, bool IsDefault, bool Exists, string Session, string? PasswordNeeded, bool HasPassword);
+    string Name, string Path, string Kind, bool IsDefault, bool Exists, string Session, string? PasswordNeeded, bool HasPassword,
+    bool HasDeviceCredentials = false, string? PlcLogin = null, string? PlcUser = null);
 
 /// <summary>
 /// The one place that knows how to turn a request into a CODESYS script run. Both the REST
@@ -32,21 +41,25 @@ public sealed class CodesysOperations
     private readonly ProjectCatalog _projects;
     private readonly CodesysSessionPool _sessions;
     private readonly ProjectPasswords _passwords;
+    private readonly DeviceCredentials _deviceCredentials;
 
     public CodesysOperations(
-        PythonRunner runner, ProjectCatalog projects, CodesysSessionPool sessions, ProjectPasswords passwords)
+        PythonRunner runner, ProjectCatalog projects, CodesysSessionPool sessions, ProjectPasswords passwords,
+        DeviceCredentials deviceCredentials)
     {
         _runner = runner;
         _projects = projects;
         _sessions = sessions;
         _passwords = passwords;
+        _deviceCredentials = deviceCredentials;
     }
 
     public IReadOnlyList<ProjectSummary> ListProjects() =>
         _projects.List()
             .Select(p => new ProjectSummary(
                 p.Name, p.Path, p.Kind, p.IsDefault, p.Exists, _sessions.GetStatus(p).State,
-                _passwords.Needed(p.Path), _passwords.Has(p.Path)))
+                _passwords.Needed(p.Path), _passwords.Has(p.Path), _deviceCredentials.Has(p.Path),
+                _deviceCredentials.Status(p.Path)?.State, _deviceCredentials.Status(p.Path)?.PlcUser))
             .ToList();
 
     /// <summary>Stores (or, when empty, forgets) the password of a configured project.</summary>
@@ -55,6 +68,203 @@ public sealed class CodesysOperations
         var resolved = _projects.Resolve(project);
         _passwords.Set(resolved.Path, password);
         return resolved;
+    }
+
+    /// <summary>Stores (or, with an empty user name, forgets) the PLC login of a configured project.</summary>
+    public CodesysProject SetDeviceCredentials(string? project, string? username, string? password)
+    {
+        var resolved = _projects.Resolve(project);
+        _deviceCredentials.Set(resolved.Path, username, password);
+        return resolved;
+    }
+
+    // ---- Online (PLC) ------------------------------------------------------------------
+
+    public Task<JsonElement> PlcConnectionAsync(PlcConnectionRequest request, string? project, CancellationToken ct)
+    {
+        var targets = new[] { request.IpAddress, request.Address, request.DeviceName }.Count(v => !string.IsNullOrWhiteSpace(v));
+        if (targets > 1)
+            throw new CodesysValidationException("Pass only one of ipAddress, address and deviceName.");
+        if (request.Port is < 1 or > 65535)
+            throw new CodesysValidationException("port must be between 1 and 65535.");
+
+        return RunAsync("plc_connection.py", project, projectPath => new
+        {
+            projectPath,
+            gateway = Blank(request.Gateway),
+            ipAddress = Blank(request.IpAddress),
+            request.Port,
+            address = Blank(request.Address),
+            deviceName = Blank(request.DeviceName),
+            request.Scan,
+            device = Blank(request.Device),
+            application = Blank(request.Application),
+        }, ct);
+    }
+
+    public Task<JsonElement> PlcOnlineAsync(PlcOnlineRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        var action = request.Action.Trim().ToLowerInvariant();
+        if (request.ResetKind is not null && action != "reset")
+            throw new CodesysValidationException("resetKind applies to action reset only.");
+
+        return RunAsync("plc_online.py", project, projectPath => new
+        {
+            projectPath,
+            action,
+            start = request.Start ?? action is "download" or "online_change",
+            bootApplication = request.BootApplication,
+            onlineChangeOnly = request.OnlineChangeOnly,
+            resetKind = request.ResetKind?.ToLowerInvariant(),
+            deleteForeignApplications = request.DeleteForeignApplications,
+            createInitialUser = request.CreateInitialUser,
+            timeoutSeconds = request.TimeoutSeconds,
+            application = Blank(request.Application),
+        }, ct, withDeviceCredentials: true);
+    }
+
+    public Task<JsonElement> PlcVariablesAsync(PlcVariablesRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        var action = request.Action.Trim().ToLowerInvariant();
+        var expressions = request.Expressions?.Where(e => !string.IsNullOrWhiteSpace(e)).Select(e => e.Trim()).ToList() ?? [];
+        var values = request.Values ?? new Dictionary<string, string?>();
+        if (action == "read" && expressions.Count == 0)
+            throw new CodesysValidationException("Pass expressions to read.");
+        if (action is "write" or "force" && values.Count == 0)
+            throw new CodesysValidationException("Pass values: an object of expression -> value.");
+        if (values.Keys.Any(string.IsNullOrWhiteSpace))
+            throw new CodesysValidationException("Every key of values must be an expression.");
+
+        return RunAsync("plc_variables.py", project, projectPath => new
+        {
+            projectPath,
+            action,
+            expressions,
+            values,
+            restore = request.Restore,
+            application = Blank(request.Application),
+        }, ct, withDeviceCredentials: true);
+    }
+
+    public const string DefaultBootApplicationFolder = "BootApplication";
+
+    public Task<JsonElement> CreateBootApplicationAsync(BootApplicationRequest request, string? project, CancellationToken ct)
+    {
+        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(_projects.Resolve(project).Path))!;
+        var folder = string.IsNullOrWhiteSpace(request.OutputDirectory) ? DefaultBootApplicationFolder : request.OutputDirectory.Trim();
+        if (Path.IsPathRooted(folder))
+            throw new CodesysValidationException("outputDirectory must be relative to the project's folder.");
+        var output = Path.GetFullPath(Path.Combine(projectDirectory, folder));
+        if (!output.StartsWith(projectDirectory.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            throw new CodesysValidationException("outputDirectory must stay inside the project's folder.");
+
+        return RunAsync("boot_application.py", project, projectPath => new
+        {
+            projectPath,
+            outputDirectory = output,
+            application = Blank(request.Application),
+        }, ct);
+    }
+
+    // ---- Offline edits ---------------------------------------------------------------
+
+    public Task<JsonElement> UpdateTaskAsync(TaskUpdateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        var changes = request.Create || request.Kind is not null || request.Priority is not null || request.Interval is not null
+            || request.IntervalUnit is not null || request.Event is not null || request.ExternalEvent is not null
+            || request.Watchdog is not null || request.Pous is not null
+            || (request.AddPous?.Count ?? 0) > 0 || (request.RemovePous?.Count ?? 0) > 0;
+        if (request.Delete && changes)
+            throw new CodesysValidationException("delete cannot be combined with other changes.");
+        if (!request.Delete && !changes)
+            throw new CodesysValidationException("Nothing to change: pass delete, create or the settings to change.");
+        if (request.Priority is < 0 or > 255)
+            throw new CodesysValidationException("priority must be between 0 and 255.");
+
+        return RunAsync("task_update.py", project, projectPath => new
+        {
+            projectPath,
+            task = request.Task.Trim(),
+            request.Create,
+            request.Delete,
+            kind = Blank(request.Kind),
+            priority = request.Priority?.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            interval = Blank(request.Interval),
+            intervalUnit = Blank(request.IntervalUnit),
+            @event = Blank(request.Event),
+            externalEvent = Blank(request.ExternalEvent),
+            watchdog = request.Watchdog,
+            pous = request.Pous?.Select(p => p.Trim()).ToList(),
+            addPous = request.AddPous?.Select(p => p.Trim()).ToList(),
+            removePous = request.RemovePous?.Select(p => p.Trim()).ToList(),
+            request.AllowDuplicates,
+            application = Blank(request.Application),
+        }, ct);
+    }
+
+    public Task<JsonElement> UpdateVariablesAsync(VariablesUpdateRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        foreach (var variable in request.Add ?? [])
+            RequestValidator.Validate(variable);
+        foreach (var change in request.Update ?? [])
+            RequestValidator.Validate(change);
+        if ((request.Add?.Count ?? 0) + (request.Update?.Count ?? 0) + (request.Remove?.Count ?? 0) == 0)
+            throw new CodesysValidationException("Nothing to change: pass add, update or remove.");
+
+        return RunAsync("variables_update.py", project, projectPath => new
+        {
+            projectPath,
+            name = request.Name.Trim(),
+            add = request.Add?.Select(v => new
+            {
+                name = v.Name.Trim(), type = v.Type.Trim(), initialValue = v.InitialValue, comment = v.Comment,
+                block = Blank(v.Block), qualifiers = Blank(v.Qualifiers),
+            }),
+            update = request.Update?.Select(v => new
+            {
+                name = v.Name.Trim(), type = Blank(v.Type), initialValue = v.InitialValue, comment = v.Comment,
+            }),
+            remove = request.Remove?.Select(n => n.Trim()),
+        }, ct);
+    }
+
+    public Task<JsonElement> BuildPropertiesAsync(BuildPropertiesRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        return RunAsync("build_properties.py", project, projectPath => new
+        {
+            projectPath,
+            target = request.Target.Trim(),
+            changes = request.Changes(),
+        }, ct);
+    }
+
+    public Task<JsonElement> CopyProjectAsync(ProjectCopyRequest request, string? project, CancellationToken ct)
+    {
+        RequestValidator.Validate(request);
+        var fileName = request.FileName.Trim();
+        if (fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || fileName.Contains("..") || Path.GetFileName(fileName) != fileName)
+            throw new CodesysValidationException("fileName must be a plain file name without folders.");
+        if (!fileName.EndsWith(".project", StringComparison.OrdinalIgnoreCase))
+            fileName += ".project";
+
+        var source = _projects.Resolve(project).Path;
+        if (!source.EndsWith(".project", StringComparison.OrdinalIgnoreCase))
+            throw new CodesysValidationException("Only a .project can be copied (this one is a library).");
+        var target = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source))!, fileName);
+        if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+            throw new CodesysValidationException("The copy needs a different name than the project.");
+
+        return RunAsync("project_copy.py", project, projectPath => new
+        {
+            projectPath,
+            targetPath = target,
+            request.Overwrite,
+        }, ct);
     }
 
     /// <summary>Opens the project and nothing else — warms up the persistent CODESYS session.</summary>
@@ -393,6 +603,7 @@ public sealed class CodesysOperations
                 projectPath,
                 name = request.Name,
                 parentPath = request.ParentPath,
+                qualifiedOnly = request.QualifiedOnly,
                 variables = request.Variables?.Select(v => new
                 {
                     name = v.Name,
@@ -517,7 +728,7 @@ public sealed class CodesysOperations
     }
 
     private async Task<JsonElement> RunAsync(
-        string script, string? project, Func<string, object> payload, CancellationToken ct)
+        string script, string? project, Func<string, object> payload, CancellationToken ct, bool withDeviceCredentials = false)
     {
         var resolved = _projects.Resolve(project);
         var projectPath = resolved.Path;
@@ -527,9 +738,13 @@ public sealed class CodesysOperations
 
         try
         {
-            var result = await _runner.ExecuteAsync(
-                script, projectPath, payload(projectPath), _passwords.Get(projectPath), ct);
+            var result = withDeviceCredentials
+                ? await _runner.ExecuteAsync(
+                    script, projectPath, payload(projectPath), _passwords.Get(projectPath), _deviceCredentials.Get(projectPath), ct)
+                : await _runner.ExecuteAsync(script, projectPath, payload(projectPath), _passwords.Get(projectPath), ct);
             _passwords.MarkOpened(projectPath);
+            if (withDeviceCredentials)
+                RememberLogin(projectPath, result.Data);
             return result.Data;
         }
         catch (ScriptExecutionException ex) when (ProjectPasswords.IsPasswordCode(ex.ErrorCode))
@@ -537,5 +752,20 @@ public sealed class CodesysOperations
             _passwords.MarkNeeded(projectPath, ex.ErrorCode!);
             throw new ProjectPasswordException(resolved, ex.ErrorCode!, ex);
         }
+        catch (ScriptExecutionException ex) when (withDeviceCredentials && DeviceLogin.IsFailureCode(ex.ErrorCode))
+        {
+            _deviceCredentials.MarkFailure(projectPath, ex.ErrorCode!);
+            throw new DeviceLoginException(resolved, ex.ErrorCode!, ex.Message, ex);
+        }
+    }
+
+    // A successful online call reports whether it logged in and as which PLC user.
+    private void RememberLogin(string projectPath, JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object
+            || !data.TryGetProperty("loggedIn", out var loggedIn) || loggedIn.ValueKind != JsonValueKind.True)
+            return;
+        var user = data.TryGetProperty("plcUser", out var u) && u.ValueKind == JsonValueKind.String ? u.GetString() : null;
+        _deviceCredentials.MarkLoggedIn(projectPath, user);
     }
 }
