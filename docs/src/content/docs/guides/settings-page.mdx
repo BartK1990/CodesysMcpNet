@@ -135,6 +135,24 @@ the project in the list next to the button.
 
 <Image src={structure} alt="Project structure tree" width="640" />
 
+## Tools tab
+
+Every MCP tool with a checkbox, all enabled by default. A disabled tool is no longer listed to
+MCP clients, and a call to it is rejected with an error saying it is disabled. Use this to keep
+an assistant from, for example, downloading to a PLC (`plc_online`) or deleting objects
+(`object_delete`), or to shorten the tool list a model has to read.
+
+Click the **?** next to a tool for a pop-up with its description. Close it with **×**, the
+**Z** or **Esc** key, or by clicking anywhere outside it.
+
+A change is saved immediately to `Codesys:Tools` in `appsettings.production.json` (there is no
+Save button) and applies from the next request, without a restart. The server cannot notify
+clients that the list changed: reconnect a client (or start a new session) to refresh its tool
+list. The REST endpoints are not affected.
+
+The tab can be opened directly at
+[http://127.0.0.1:5088/#tools](http://127.0.0.1:5088/#tools).
+
 ## Swagger UI
 
 The REST API is documented interactively at

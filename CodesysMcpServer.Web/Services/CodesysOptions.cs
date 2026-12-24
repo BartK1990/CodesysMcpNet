@@ -89,4 +89,13 @@ public sealed class CodesysOptions
     /// 0 keeps it running until the server stops or <c>POST /session/stop</c> is called.
     /// </summary>
     public int SessionIdleMinutes { get; set; }
+
+    /// <summary>
+    /// MCP tools switched on or off by name; a tool that is not listed is enabled. A map rather
+    /// than a list of disabled names, because configuration files merge lists by index.
+    /// </summary>
+    public Dictionary<string, bool> Tools { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Whether the MCP tool <paramref name="name"/> is offered to clients.</summary>
+    public bool IsToolEnabled(string name) => !Tools.TryGetValue(name, out var enabled) || enabled;
 }

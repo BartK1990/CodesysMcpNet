@@ -27,13 +27,15 @@ change settings through the [settings page](/CodesysMcpNet/guides/settings-page/
   "KeepTempFiles": false,                 // keep request/result files for troubleshooting
   "KeepSessionAlive": true,               // one long-lived CODESYS instead of one per call
   "StartSessionOnStartup": true,          // open the project as soon as the server starts
-  "SessionIdleMinutes": 0                 // >0 stops CODESYS after that much idle time
+  "SessionIdleMinutes": 0,                // >0 stops CODESYS after that much idle time
+  "Tools": {}                             // MCP tools by name, e.g. { "plc_online": false }; unlisted = enabled
 }
 ```
 
 `ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects`, `AdditionalProjectPaths` and
 `StartSessionOnStartup` are what the settings page edits; it writes them to `appsettings.production.json`. See
-[Multiple projects](/CodesysMcpNet/guides/multiple-projects/) for the last two.
+[Multiple projects](/CodesysMcpNet/guides/multiple-projects/) for `MaxProjects` and `AdditionalProjectPaths`. The page's
+[Tools tab](/CodesysMcpNet/guides/settings-page/#tools-tab) writes `Tools` to the same file.
 
 :::caution
 `WorkDirectory` must not contain spaces: CODESYS splits its `--scriptargs` value on
