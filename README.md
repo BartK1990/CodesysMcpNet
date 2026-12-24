@@ -532,6 +532,8 @@ To release: bump `<Version>`, push, then run **Actions → Release → Run workf
 (framework-dependent) and `win-x64-portable` (self-contained single file) zips and publishes
 them as GitHub release `v<Version>`. It refuses to run if that tag already exists.
 
+Changes that can affect existing scripts and clients are listed in [CHANGELOG.md](CHANGELOG.md).
+
 ## Documentation site
 
 The [Starlight](https://starlight.astro.build/) site in [docs/](docs/) is deployed to GitHub
