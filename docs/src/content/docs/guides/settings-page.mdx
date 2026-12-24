@@ -14,6 +14,7 @@ import browser from '../../../assets/screenshots/file-browser.png';
 import structure from '../../../assets/screenshots/project-structure.png';
 import additional from '../../../assets/screenshots/additional-projects.png';
 import password from '../../../assets/screenshots/session-password.png';
+import tools from '../../../assets/screenshots/tools-tab.png';
 
 The server's web UI at [http://127.0.0.1:5088/](http://127.0.0.1:5088/) is where you choose
 **which CODESYS installation and which project** every MCP tool and REST endpoint acts on, and
@@ -141,6 +142,8 @@ Every MCP tool with a checkbox, all enabled by default. A disabled tool is no lo
 MCP clients, and a call to it is rejected with an error saying it is disabled. Use this to keep
 an assistant from, for example, downloading to a PLC (`plc_online`) or deleting objects
 (`object_delete`), or to shorten the tool list a model has to read.
+
+<Image src={tools} alt="The Tools tab with the pop-up describing the compile tool" width="640" />
 
 Click the **?** next to a tool for a pop-up with its description. Close it with **×**, the
 **Z** or **Esc** key, or by clicking anywhere outside it.
