@@ -299,7 +299,8 @@ The online tools work on the PLC the project's device points to. Each call conne
 gateway, acts and logs out again; credential prompts are disabled and every dialog CODESYS
 opens is declined (Cancel/No/Close) and reported in the error.
 
-1. `plc_connection` shows the communication settings (gateway and device address) and sets
+1. `plc_connection` shows the communication settings (the gateway, and in `connectBy` whether
+   CODESYS uses the `ipAddress`, `address` or `deviceName`; the unused ones are null) and sets
    them: `ipAddress` (and `port`, default 11740), `address` or `deviceName`; `scan` lists PLCs
    the gateway finds. A soft PLC in a Docker container is behind NAT and is **not found by a
    scan**: set `ipAddress` to e.g. `127.0.0.1` with the published port `11740`.
