@@ -195,6 +195,25 @@ try {
   await shot(page.locator('#session-card'), 'session-multi.png');
   await page.close();
 
+  // Tools tab: the server's own tool list with one tool shown as disabled, and a tool's pop-up.
+  // The list is long, so only the top of the card is captured.
+  page = await newPage(browser);
+  await page.route('**/tools', async (r) => {
+    const response = await r.fetch();
+    const tools = await response.json();
+    await r.fulfill({ response, json: tools.map((t) => ({ ...t, enabled: t.name !== 'boot_application' })) });
+  });
+  await page.click('#tab-tools');
+  await page.waitForSelector('.tool-row');
+  await page.click('.tool-info[aria-label="About compile"]');
+  await page.mouse.move(0, 0);
+  const card = await page.locator('main').boundingBox();
+  await page.screenshot({
+    path: OUT_DIR + 'tools-tab.png', animations: 'disabled',
+    clip: { x: card.x, y: card.y, width: card.width, height: 680 },
+  });
+  await page.close();
+
   page = await browser.newPage({ viewport: { width: 1200, height: 1000 }, deviceScaleFactor: 2 });
   await page.goto(BASE_URL + '/swagger/index.html');
   await page.waitForSelector('.opblock');
