@@ -13,8 +13,7 @@ namespace CodesysMcpServer.Web.Services;
 /// configured project gets its own session (its own CODESYS instance with that project kept
 /// open), so alternating between projects never pays a project reload, and requests for
 /// different projects run side by side. Requests for the same project are still strictly
-/// one at a time: a single CODESYS instance can only run one script at once. Starting up is
-/// one at a time across all projects.
+/// one at a time: a single CODESYS instance can only run one script at once.
 ///
 /// Sessions of projects that are no longer configured are stopped when the configuration
 /// changes, releasing their project files.
@@ -31,9 +30,6 @@ public sealed class CodesysSessionPool : IAsyncDisposable
     private readonly IDisposable? _changeSubscription;
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly object _lock = new();
-
-    // Held while a CODESYS instance starts up, so instances never start side by side.
-    private readonly SemaphoreSlim _startGate = new(1, 1);
 
     public CodesysSessionPool(
         IOptionsMonitor<CodesysOptions> options,
@@ -53,11 +49,13 @@ public sealed class CodesysSessionPool : IAsyncDisposable
     public bool Enabled => _options.CurrentValue is { UseCodesys: true, KeepSessionAlive: true };
 
     /// <summary>Runs <paramref name="work"/> on the session of <paramref name="projectPath"/>, under its gate.</summary>
-    public async Task<T> RunAsync<T>(string projectPath, Func<CodesysSession, Task<T>> work, CancellationToken ct)
+    /// <param name="work">Gets the session and its <see cref="CodesysSession.ForceStops"/> from before the wait.</param>
+    public async Task<T> RunAsync<T>(string projectPath, Func<CodesysSession, int, Task<T>> work, CancellationToken ct)
     {
         while (true)
         {
             var entry = GetEntry(projectPath);
+            var forceStopsSeen = entry.Session.ForceStops;
             Interlocked.Increment(ref entry.Waiting);
             try
             {
@@ -74,7 +72,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
                 if (entry.Retired)
                     continue;
 
-                return await work(entry.Session);
+                return await work(entry.Session, forceStopsSeen);
             }
             finally
             {
@@ -130,6 +128,27 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Kills the project's CODESYS at once. The running script and the requests waiting behind
+    /// it fail; requests made after this call start a new session. Not cancellable: it only
+    /// waits for the kill, and must not be left half done.
+    /// </summary>
+    public async Task ForceStopAsync(string projectPath)
+    {
+        var entry = GetEntry(projectPath);
+        entry.Session.RequestForceStop();
+
+        await entry.Gate.WaitAsync();
+        try
+        {
+            await entry.Session.ForceStopAsync();
+        }
+        finally
+        {
+            entry.Gate.Release();
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         _changeSubscription?.Dispose();
@@ -156,7 +175,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         {
             if (!_entries.TryGetValue(key, out var entry))
             {
-                entry = new Entry(new CodesysSession(_options, _sessionLogger, key, _startGate));
+                entry = new Entry(new CodesysSession(_options, _sessionLogger, key));
                 _entries[key] = entry;
             }
 

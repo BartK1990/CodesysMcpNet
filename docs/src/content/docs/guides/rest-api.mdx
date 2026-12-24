@@ -72,7 +72,7 @@ see [Libraries](/CodesysMcpNet/guides/libraries/).
 | POST | `/projects/device-credentials` | `{ project?, username, password }` — PLC login for the online endpoints, kept in memory only (empty `username` forgets it) |
 | GET  | `/session`       | – persistent CODESYS status |
 | POST | `/session/start` | – start CODESYS and open the project |
-| POST | `/session/stop`  | – stop CODESYS, releasing the project file |
+| POST | `/session/stop`  | – stop CODESYS, releasing the project file; `?force=true` kills it without waiting for the running script |
 | GET  | `/settings`      | – current executable, project and profile |
 | POST | `/settings`      | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths?, startSessionOnStartup? }` |
 | GET  | `/health`        | – liveness, includes `version` |

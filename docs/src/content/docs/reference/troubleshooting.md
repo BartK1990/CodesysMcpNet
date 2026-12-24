@@ -21,6 +21,11 @@ click **Save**.
 
 The persistent session holds it open. Click **Stop** on the settings page first.
 
+### A session stays Busy or Starting and nothing gets through
+
+A script or CODESYS itself is stuck. Click **Force stop** on the settings page and confirm; the
+next call starts CODESYS again. Without that, the script is ended after `TimeoutSeconds`.
+
 ### A call fails with 502
 
 The script ran but failed. The response (or the MCP tool error) contains the Python traceback.

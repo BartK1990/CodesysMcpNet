@@ -343,7 +343,7 @@ app.MapPost("/session/start", (string? project, CancellationToken ct) =>
     .WithTags("Session")
     .WithSummary("Start CODESYS (if needed) and open a configured project (default: the default project), so later calls are fast.");
 
-app.MapPost("/session/stop", async (string? project, CancellationToken ct) =>
+app.MapPost("/session/stop", async (string? project, bool? force, CancellationToken ct) =>
     {
         CodesysProject resolved;
         try
@@ -355,12 +355,16 @@ app.MapPost("/session/stop", async (string? project, CancellationToken ct) =>
             return ValidationProblemResult(ex);
         }
 
-        await sessions.StopAsync(resolved.Path, ct);
+        if (force == true)
+            await sessions.ForceStopAsync(resolved.Path);
+        else
+            await sessions.StopAsync(resolved.Path, ct);
+
         return Results.Json(sessions.GetStatus(resolved));
     })
     .WithName("StopSession")
     .WithTags("Session")
-    .WithSummary("Close a project (default: the default project) and stop its CODESYS instance, releasing the project file.");
+    .WithSummary("Close a project (default: the default project) and stop its CODESYS instance, releasing the project file. Waits for the running script, unless ?force=true kills CODESYS at once.");
 
 // 1. Project structure -------------------------------------------------------
 app.MapGet("/structure", (string? project, string? library, CancellationToken ct) =>

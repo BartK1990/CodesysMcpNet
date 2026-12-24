@@ -109,6 +109,7 @@
     padding: 0.55rem 1rem;
     font-weight: 500;
   }
+  .btn-danger { border-color: var(--err); color: var(--err); }
   #structure-button { margin-left: 0.6rem; }
   input[type=number] {
     width: 6rem;
@@ -822,6 +823,7 @@
   // row has its own Start / Stop, so several sessions can be started at once:
   //   Start = POST /session/start?project=<path> (launch CODESYS, open it)
   //   Stop  = POST /session/stop?project=<path>  (close it, release the file)
+  //   Force stop = the same with &force=true      (kill CODESYS while a script runs)
   // ---------------------------------------------------------------------
   const sessionCardTitle = document.getElementById('session-card-title');
   const sessionList = document.getElementById('session-list');
@@ -846,7 +848,7 @@
   const ACTIVE_STATES = new Set(['starting', 'busy', 'stopping']);
 
   let sessionTimer = null;
-  const pendingActions = new Map();   // projectPath -> 'start' | 'stop' while our own request is outstanding
+  const pendingActions = new Map();   // projectPath -> 'start' | 'stop' | 'force' while our own request is outstanding
   const actionErrors = new Map();     // projectPath -> message from a failed start/stop
   const rows = new Map();             // projectPath -> row elements
 
@@ -870,6 +872,9 @@
     const actions = el('div', 'session-actions');
     const start = Object.assign(el('button', '', 'Start'), { type: 'button' });
     const stop = Object.assign(el('button', 'btn-secondary', 'Stop'), { type: 'button' });
+    const force = Object.assign(el('button', 'btn-secondary btn-danger', 'Force stop'), {
+      type: 'button', hidden: true, title: 'Kill CODESYS now instead of waiting for the running script',
+    });
     const detail = el('div', 'status session-detail', '\u00a0');
     const error = el('div', 'session-error');
 
@@ -903,7 +908,7 @@
     plcForm.append(plcNotice, plcLine, plcHint);
     plc.append(plcSummary, plcForm);
 
-    actions.append(start, stop);
+    actions.append(start, stop, force);
     head.append(dot, name, tag, state, actions);
     row.append(head, detail, error, passwordForm, plc);
 
@@ -914,7 +919,15 @@
       if (confirm(msg)) sessionAction(path, 'stop');
     });
 
-    const r = { row, dot, name, tag, state, start, stop, detail, error, passwordForm, passwordHint, passwordInput, unlock, plc, plcSummary, plcNotice, plcSave, plcLogin: undefined, enabled: false };
+    force.addEventListener('click', () => {
+      const msg = `Force stop CODESYS for ${name.textContent}?\n\n`
+        + 'CODESYS is killed immediately, in the middle of whatever it is doing. Unsaved changes are lost, '
+        + 'a save or a download to the PLC can be left incomplete, and all waiting calls fail.\n\n'
+        + 'Use this only when the session is stuck.';
+      if (confirm(msg)) sessionAction(path, 'force');
+    });
+
+    const r = { row, dot, name, tag, state, start, stop, force, detail, error, passwordForm, passwordHint, passwordInput, unlock, plc, plcSummary, plcNotice, plcSave, plcLogin: undefined, enabled: false };
 
     async function setPlcLogin(username, password) {
       plcSave.disabled = plcForget.disabled = true;
@@ -1063,7 +1076,7 @@
     let state = s.state;
     // Our own start/stop request may be queued behind other work before the server reflects it.
     if (pending === 'start' && (state === 'stopped' || state === 'ready')) state = 'starting';
-    if (pending === 'stop' && state !== 'stopped') state = 'stopping';
+    if ((pending === 'stop' || pending === 'force') && state !== 'stopped') state = 'stopping';
 
     // A failed open can leave CODESYS itself running (state "ready") without the project, so
     // anything but a request in progress counts as locked.
@@ -1077,7 +1090,7 @@
     r.state.textContent = locked ? 'Password required' : (STATE_LABELS[state] || state);
     r.detail.textContent = locked
       ? 'CODESYS cannot open this project without its password.'
-      : describe(s, state);
+      : pending === 'force' ? 'Killing CODESYS…' : describe(s, state);
     // The password form explains a password failure; don't repeat it as an error.
     r.error.textContent = locked ? '' : (actionErrors.get(s.projectPath) || s.lastError || '');
 
@@ -1092,6 +1105,9 @@
     r.stop.hidden = !s.enabled;
     r.start.disabled = pending !== undefined || (state !== 'stopped' && !locked);
     r.stop.disabled = pending !== undefined || state === 'stopped' || state === 'stopping';
+    // Offered while something is in progress, also after a Stop that is waiting for a stuck script.
+    r.force.hidden = !s.enabled || !ACTIVE_STATES.has(state);
+    r.force.disabled = pending === 'force';
     return state;
   }
 
@@ -1175,7 +1191,9 @@
     refreshSessions();
 
     try {
-      const res = await fetch(`/session/${action}?` + new URLSearchParams({ project: path }), { method: 'POST' });
+      const query = new URLSearchParams({ project: path });
+      if (action === 'force') query.set('force', 'true');
+      const res = await fetch(`/session/${action === 'start' ? 'start' : 'stop'}?${query}`, { method: 'POST' });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         actionErrors.set(path, data.detail || `${action === 'start' ? 'Start' : 'Stop'} failed (HTTP ${res.status}).`);
@@ -1183,7 +1201,8 @@
     } catch {
       actionErrors.set(path, 'Could not reach the server.');
     } finally {
-      pendingActions.delete(path);
+      // A force stop can overtake a start or stop that is still outstanding.
+      if (pendingActions.get(path) === action) pendingActions.delete(path);
       await refreshSessions();
     }
   }

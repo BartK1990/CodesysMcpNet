@@ -156,7 +156,8 @@ public sealed class PythonRunner
 
             var elapsed = await _sessions.RunAsync(
                 projectPath,
-                session => session.RunAsync(scriptName, _scriptsDirectory, workDirectory, requestPath, resultPath, ct),
+                (session, forceStopsSeen) => session.RunAsync(
+                    scriptName, _scriptsDirectory, workDirectory, requestPath, resultPath, forceStopsSeen, ct),
                 ct);
             _logger.LogInformation("Script {Script} finished in the CODESYS session after {Elapsed:0.00}s", scriptName, elapsed.TotalSeconds);
 

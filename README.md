@@ -165,7 +165,7 @@ Every operation below acts on the default project configured on the
 | POST | `/projects/device-credentials` | `{ project?, username, password }` (PLC login for the online tools; memory only, empty `username` forgets it) |
 | GET  | `/session`       | – (persistent CODESYS status) |
 | POST | `/session/start` | – (start CODESYS and open the project) |
-| POST | `/session/stop`  | – (stop CODESYS, releasing the project file) |
+| POST | `/session/stop`  | – (stop CODESYS, releasing the project file; `?force=true` kills it without waiting for the running script) |
 
 Status codes: `200` success, `400` invalid request, no project configured, `project` names
 no configured project, or the project file doesn't exist, `401` the project is password
@@ -446,8 +446,7 @@ result file. Warm calls take a second or two instead of the full start-up.
 
 * The first request (or server start-up, with `StartSessionOnStartup`) pays the start-up.
 * No request is handed over until CODESYS has started and the host reports ready. If that takes
-  longer than `SessionStartTimeoutSeconds`, CODESYS is terminated and the call fails. Only one
-  CODESYS starts at a time, also with several projects.
+  longer than `SessionStartTimeoutSeconds`, CODESYS is terminated and the call fails.
 * A session that is running but does not pick up a request within a minute (or exits before
   picking it up) is replaced, and the request is sent to the new one. It never ran before that,
   so nothing is executed twice.
@@ -458,6 +457,9 @@ result file. Warm calls take a second or two instead of the full start-up.
 * While the session runs **CODESYS holds the project open**, so opening it in the CODESYS
   IDE at the same time is not supported. `POST /session/stop` (or `SessionIdleMinutes`)
   releases it; the next call starts it again.
+* Stop waits for the running script. When that one is stuck, `POST /session/stop?force=true`
+  (**Force stop** on the settings page) kills CODESYS at once: unsaved changes are lost, and the
+  running call and all waiting ones fail.
 * A timed-out request kills the session; the host also exits by itself if the server
   process disappears.
 * Edits to `codesys_api.py` / `mcp_io.py` take effect after `POST /session/stop`
@@ -480,7 +482,7 @@ page), and:
   `MaxProjects`) stops its session and releases the file.
 
 The [settings page](#settings-page) shows the session state (Stopped / Starting / Ready /
-Busy / Stopping, with the running script, number of waiting calls, uptime and last error) with **Start** / **Stop**
+Busy / Stopping, with the running script, number of waiting calls, uptime and last error) with **Start** / **Stop** / **Force stop**
 buttons — one row per configured project, each started and stopped independently; it polls
 `GET /sessions`.
 

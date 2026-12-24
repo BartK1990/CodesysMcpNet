@@ -35,5 +35,9 @@ same time is not supported. Click **Stop** on the settings page (or `POST /sessi
 release the file; the next call starts the session again.
 :::
 
+**Stop** waits for the running script to finish. If a script is stuck, use **Force stop** (or
+`POST /session/stop?force=true`): it kills CODESYS at once. Unsaved changes are lost, a save or a
+PLC download in progress can be left incomplete, and the running call and all waiting ones fail.
+
 Set `KeepSessionAlive` to `false` to start a separate CODESYS for every call instead. That's
 slower, but never keeps the project open.

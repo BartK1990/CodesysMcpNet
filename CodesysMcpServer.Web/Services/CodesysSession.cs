@@ -54,10 +54,9 @@ public sealed record CodesysSessionStatus(
 /// renaming it, runs the script and writes the usual envelope to the result path, which
 /// this class polls for. See session_host.py for the host side.
 ///
-/// Nothing is queued before the host reports (through a ready file) that CODESYS is up, and
-/// only one session starts at a time: several CODESYS instances starting together compete
-/// for the same installation and profile files. A host that is up but does not claim a request
-/// is stale: it is replaced and the request, which never ran, is sent to the new one.
+/// Nothing is queued before the host reports (through a ready file) that CODESYS is up. A host
+/// that is up but does not claim a request is stale: it is replaced and the request, which
+/// never ran, is sent to the new one.
 ///
 /// Lifetime
 /// --------
@@ -92,7 +91,6 @@ public sealed class CodesysSession : IAsyncDisposable
     private readonly IOptionsMonitor<CodesysOptions> _optionsMonitor;
     private readonly ILogger _logger;
     private readonly string _key;
-    private readonly SemaphoreSlim _startGate;
     private readonly Queue<string> _outputTail = new();
 
     private Process? _process;
@@ -106,17 +104,20 @@ public sealed class CodesysSession : IAsyncDisposable
     private DateTimeOffset? _busySince;
     private volatile bool _stopping;
     private volatile bool _disposed;
+
+    // A request is admitted with the count it saw when it was made; a higher count since then
+    // means that the user force-stopped the session, which ends that request.
+    private int _forceStops;
+    private int _admittedForceStops;
     private string? _lastError;
     private DateTimeOffset? _lastErrorAt;
 
     /// <param name="key">Names this session's queue directory and config file under the work directory.</param>
-    /// <param name="startGate">Shared by all sessions, so that only one CODESYS starts at a time.</param>
-    public CodesysSession(IOptionsMonitor<CodesysOptions> options, ILogger logger, string key, SemaphoreSlim startGate)
+    public CodesysSession(IOptionsMonitor<CodesysOptions> options, ILogger logger, string key)
     {
         _optionsMonitor = options;
         _logger = logger;
         _key = key;
-        _startGate = startGate;
     }
 
     private CodesysOptions Options => _optionsMonitor.CurrentValue;
@@ -161,18 +162,43 @@ public sealed class CodesysSession : IAsyncDisposable
     /// <summary>Flags a pending stop so the status shows it while in-flight work finishes.</summary>
     public void MarkStopping() => _stopping = true;
 
+    /// <summary>How often the session was force-stopped, see <see cref="RequestForceStop"/>.</summary>
+    public int ForceStops => Volatile.Read(ref _forceStops);
+
+    /// <summary>
+    /// Makes the running request kill CODESYS and fail, and fails the ones already waiting.
+    /// Safe to call without the gate; <see cref="ForceStopAsync"/> completes the stop under it.
+    /// </summary>
+    public void RequestForceStop()
+    {
+        _stopping = true;
+        Interlocked.Increment(ref _forceStops);
+    }
+
+    private bool ForceStopRequested => ForceStops != _admittedForceStops;
+
     /// <summary>
     /// Queues a request with the session (starting it if needed) and waits for its result file.
     /// Returns the time spent waiting; the caller reads and interprets the envelope.
     /// </summary>
+    /// <param name="forceStopsSeen"><see cref="ForceStops"/> when the request was made, before it waited for its turn.</param>
     public async Task<TimeSpan> RunAsync(
         string scriptName,
         string scriptsDirectory,
         string workDirectory,
         string requestPath,
         string resultPath,
+        int forceStopsSeen,
         CancellationToken ct)
     {
+        _admittedForceStops = forceStopsSeen;
+        if (ForceStopRequested)
+        {
+            throw new ScriptExecutionException(
+                scriptName,
+                $"The CODESYS session was force-stopped by the user while '{scriptName}' was waiting for its turn. The script did not run.");
+        }
+
         _busySince = DateTimeOffset.UtcNow;
         _currentScript = scriptName;
         try
@@ -247,6 +273,17 @@ public sealed class CodesysSession : IAsyncDisposable
 
         while (!File.Exists(resultPath))
         {
+            if (ForceStopRequested)
+            {
+                _logger.LogWarning("CODESYS session {Key} is force-stopped while running {Script}", _key, scriptName);
+                await DiscardProcessAsync(process);
+                throw new ScriptExecutionException(
+                    scriptName,
+                    $"The CODESYS session was force-stopped by the user while running '{scriptName}'. Its unsaved changes are " +
+                    "lost, but changes it already saved remain: check the project before repeating the call.",
+                    stderr: OutputTail());
+            }
+
             var exited = !IsRunning(process);
 
             // Requests are sent one at a time, so a live host is idle now and claims within one
@@ -314,6 +351,20 @@ public sealed class CodesysSession : IAsyncDisposable
         try
         {
             await StopCoreAsync();
+        }
+        finally
+        {
+            _stopping = false;
+        }
+    }
+
+    /// <summary>Kills CODESYS without asking the host to close the project.</summary>
+    public async Task ForceStopAsync()
+    {
+        try
+        {
+            if (_process is { } process)
+                await DiscardProcessAsync(process);
         }
         finally
         {
@@ -389,19 +440,7 @@ public sealed class CodesysSession : IAsyncDisposable
             _process = null;
         }
 
-        await _startGate.WaitAsync(ct);
-        try
-        {
-            return await StartAsync(options, signature, scriptsDirectory, workDirectory);
-        }
-        finally
-        {
-            _startGate.Release();
-        }
-    }
-
-    private async Task<Process> StartAsync(CodesysOptions options, string signature, string scriptsDirectory, string workDirectory)
-    {
+        ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         var sessionsDirectory = Path.Combine(workDirectory, "sessions");
@@ -477,6 +516,16 @@ public sealed class CodesysSession : IAsyncDisposable
 
         while (!File.Exists(readyPath))
         {
+            if (ForceStopRequested)
+            {
+                _logger.LogWarning("CODESYS session {Key} is force-stopped while starting", _key);
+                await DiscardProcessAsync(process);
+                throw new ScriptExecutionException(
+                    HostScript,
+                    "The CODESYS session was force-stopped by the user while CODESYS was starting. No script ran.",
+                    stderr: OutputTail());
+            }
+
             if (!IsRunning(process))
             {
                 var exitCode = ExitCodeOf(process);
