@@ -15,6 +15,9 @@ request to that instance. Warm calls take a second or two.
 - No call is handed to CODESYS until it has started and reported ready. If that takes longer than
   `SessionStartTimeoutSeconds` (default 300), CODESYS is terminated and the call fails; the next
   call starts it again.
+- If CODESYS exits while starting, it is started once more. Several CODESYS processes (other
+  projects, the IDE) share option files, and one that finds such a file in use quits. If it exits
+  again, the call fails with the reason CODESYS reported.
 - A session that is running but does not pick up a call within a minute is replaced
   automatically, and the call is sent to the new one. It had not run yet, so nothing is executed
   twice.

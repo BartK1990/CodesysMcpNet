@@ -26,6 +26,12 @@ The persistent session holds it open. Click **Stop** on the settings page first.
 A script or CODESYS itself is stuck. Click **Force stop** on the settings page and confirm; the
 next call starts CODESYS again. Without that, the script is ended after `TimeoutSeconds`.
 
+### CODESYS exited while starting
+
+CODESYS was started twice and quit both times; no script ran. The error ends with what CODESYS
+reported. An invalid profile or executable: correct it on the settings page. A file "being used by
+another process" (such as `CODESYS.opt`): another CODESYS was starting or closing; repeat the call.
+
 ### A call fails with 502
 
 The script ran but failed. The response (or the MCP tool error) contains the Python traceback.

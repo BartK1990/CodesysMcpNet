@@ -78,6 +78,7 @@ public sealed class CodesysSession : IAsyncDisposable
     private const string ShutdownScript = "__shutdown__";
     private const string UnansweredSuffix = ".unanswered";
     private const int OutputTailLines = 200;
+    private const int ErrorTailLines = 5;
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
@@ -88,10 +89,15 @@ public sealed class CodesysSession : IAsyncDisposable
     // after the previous request (e.g. closing the project to discard unsaved changes).
     private static readonly TimeSpan ClaimTimeout = TimeSpan.FromSeconds(60);
 
+    // All CODESYS processes of a user share option files (CODESYS.opt). One that starts while
+    // another has such a file open quits, so give the other a moment before the second start.
+    private static readonly TimeSpan RestartDelay = TimeSpan.FromSeconds(3);
+
     private readonly IOptionsMonitor<CodesysOptions> _optionsMonitor;
     private readonly ILogger _logger;
     private readonly string _key;
     private readonly Queue<string> _outputTail = new();
+    private readonly Queue<string> _errorTail = new();   // guarded by _outputTail
 
     private Process? _process;
     private string? _signature;
@@ -440,9 +446,43 @@ public sealed class CodesysSession : IAsyncDisposable
             _process = null;
         }
 
-        ct.ThrowIfCancellationRequested();
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        for (var attempt = 1; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            ThrowIfForceStoppedWhileStarting();
 
+            var (process, readyPath) = await StartProcessAsync(options, signature, scriptsDirectory, workDirectory);
+            if (await WaitUntilReadyAsync(process, readyPath, options))
+                return process;
+
+            var exitCode = ExitCodeOf(process);
+            await DiscardProcessAsync(process);
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var reason = LastErrorOutput();
+            if (attempt == 2)
+            {
+                throw new ScriptExecutionException(
+                    HostScript,
+                    $"CODESYS exited (code {exitCode?.ToString() ?? "unknown"}) while starting, twice in a row. No script ran. " +
+                    (reason.Length > 0
+                        ? $"CODESYS reported: {reason}"
+                        : "Check Codesys:ExecutablePath and Codesys:Profile."),
+                    exitCode,
+                    stderr: OutputTail());
+            }
+
+            // No script ran yet, so starting again is safe.
+            _logger.LogWarning(
+                "CODESYS session {Key} exited (code {ExitCode}) while starting; starting it again. {Reason}", _key, exitCode, reason);
+            await Task.Delay(RestartDelay, ct);
+        }
+    }
+
+    private async Task<(Process Process, string ReadyPath)> StartProcessAsync(
+        CodesysOptions options, string signature, string scriptsDirectory, string workDirectory)
+    {
         var sessionsDirectory = Path.Combine(workDirectory, "sessions");
         _queueDirectory = Path.Combine(sessionsDirectory, _key);
         ResetQueueDirectory(_queueDirectory);
@@ -482,7 +522,10 @@ public sealed class CodesysSession : IAsyncDisposable
         process.Exited += (_, _) => _logger.LogInformation("CODESYS session {Key} process exited", _key);
 
         lock (_outputTail)
+        {
             _outputTail.Clear();
+            _errorTail.Clear();
+        }
 
         try
         {
@@ -505,11 +548,11 @@ public sealed class CodesysSession : IAsyncDisposable
         _startedAt = DateTimeOffset.UtcNow;
         _requestsServed = 0;
 
-        await WaitUntilReadyAsync(process, readyPath, options);
-        return process;
+        return (process, readyPath);
     }
 
-    private async Task WaitUntilReadyAsync(Process process, string readyPath, CodesysOptions options)
+    /// <summary>Waits for the host's ready file. Returns false when CODESYS exited instead.</summary>
+    private async Task<bool> WaitUntilReadyAsync(Process process, string readyPath, CodesysOptions options)
     {
         var stopwatch = Stopwatch.StartNew();
         var timeoutSeconds = Math.Max(1, options.SessionStartTimeoutSeconds);
@@ -520,20 +563,13 @@ public sealed class CodesysSession : IAsyncDisposable
             {
                 _logger.LogWarning("CODESYS session {Key} is force-stopped while starting", _key);
                 await DiscardProcessAsync(process);
-                throw new ScriptExecutionException(
-                    HostScript,
-                    "The CODESYS session was force-stopped by the user while CODESYS was starting. No script ran.",
-                    stderr: OutputTail());
+                ThrowIfForceStoppedWhileStarting();
             }
 
             if (!IsRunning(process))
             {
-                var exitCode = ExitCodeOf(process);
-                throw new ScriptExecutionException(
-                    HostScript,
-                    $"CODESYS exited (code {exitCode?.ToString() ?? "unknown"}) while starting. Check Codesys:ExecutablePath and Codesys:Profile.",
-                    exitCode,
-                    stderr: OutputTail());
+                await DrainOutputAsync(process);
+                return false;
             }
 
             if (stopwatch.Elapsed.TotalSeconds > timeoutSeconds)
@@ -551,6 +587,32 @@ public sealed class CodesysSession : IAsyncDisposable
         }
 
         _logger.LogInformation("CODESYS session {Key} is ready after {Elapsed:0.0}s", _key, stopwatch.Elapsed.TotalSeconds);
+        return true;
+    }
+
+    private void ThrowIfForceStoppedWhileStarting()
+    {
+        if (ForceStopRequested)
+        {
+            throw new ScriptExecutionException(
+                HostScript,
+                "The CODESYS session was force-stopped by the user while CODESYS was starting. No script ran.",
+                stderr: OutputTail());
+        }
+    }
+
+    // The process can be gone before its last output lines, which say why, have been read.
+    private static async Task DrainOutputAsync(Process process)
+    {
+        try
+        {
+            using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            await process.WaitForExitAsync(grace.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException)
+        {
+            // Still held open by a child process, or disposed by a server shutdown.
+        }
     }
 
     private async Task EnqueueAsync(string id, object request)
@@ -570,6 +632,13 @@ public sealed class CodesysSession : IAsyncDisposable
             _outputTail.Enqueue(line);
             while (_outputTail.Count > OutputTailLines)
                 _outputTail.Dequeue();
+
+            if (isError && !string.IsNullOrWhiteSpace(line))
+            {
+                _errorTail.Enqueue(line.Trim());
+                while (_errorTail.Count > ErrorTailLines)
+                    _errorTail.Dequeue();
+            }
         }
 
         if (string.IsNullOrWhiteSpace(line))
@@ -585,6 +654,13 @@ public sealed class CodesysSession : IAsyncDisposable
     {
         lock (_outputTail)
             return string.Join(Environment.NewLine, _outputTail);
+    }
+
+    /// <summary>The last lines CODESYS wrote to stderr, as one line for an error message.</summary>
+    private string LastErrorOutput()
+    {
+        lock (_outputTail)
+            return string.Join(' ', _errorTail);
     }
 
     private static bool TryWithdraw(string queuedPath, string requestPath)

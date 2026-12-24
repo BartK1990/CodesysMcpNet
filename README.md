@@ -447,6 +447,9 @@ result file. Warm calls take a second or two instead of the full start-up.
 * The first request (or server start-up, with `StartSessionOnStartup`) pays the start-up.
 * No request is handed over until CODESYS has started and the host reports ready. If that takes
   longer than `SessionStartTimeoutSeconds`, CODESYS is terminated and the call fails.
+* If CODESYS exits while starting, it is started once more: several CODESYS processes share option
+  files, and one that finds such a file in use quits. The error after a second exit includes what
+  CODESYS reported.
 * A session that is running but does not pick up a request within a minute (or exits before
   picking it up) is replaced, and the request is sent to the new one. It never ran before that,
   so nothing is executed twice.

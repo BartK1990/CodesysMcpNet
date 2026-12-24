@@ -57,7 +57,7 @@ MCP  (Mcp/CodesysTools.cs) ─┴─► CodesysOperations ─► PythonRunner �
   `<id>.req.json`, the host loads the named script in hosted mode (`mcp_io.HOSTED_HANDLERS`),
   keeps the project open, reloads it when the file changes on disk, and discards unsaved changes
   after a failed request. Calls for one project are serialized. Nothing is
-  queued until the host creates its ready file, and a request
+  queued until the host creates its ready file (a CODESYS that exits before that is started once more), and a request
   the host never claimed is resent to a new session (a claimed one never is).
   A force stop (`CodesysSession.ForceStops`) ends the running request and those already waiting. Individual operation scripts are
   re-read on every call, but changes to `codesys_api.py` / `mcp_io.py` only take effect after
