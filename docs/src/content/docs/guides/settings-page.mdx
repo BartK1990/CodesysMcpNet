@@ -58,16 +58,21 @@ each with its own state and **Start** / **Stop** buttons.
 | **Stopped** | CODESYS is not running. **Start**, or the next call, launches it. |
 | **Starting…** | CODESYS is launching and opening the project (30–60 s). |
 | **Ready** | The project is open; calls are served in a second or two. |
-| **Busy** | A script is running; the card shows which one and for how long. |
+| **Busy** | A script is running; the card shows which one, for how long and how many calls are waiting. |
 | **Stopping…** | The project is being closed. |
 | **Disabled** | `KeepSessionAlive` is off: every call starts its own CODESYS. |
 
 <Image src={ready} alt="Session card: Ready" width="640" />
-<Image src={busy} alt="Session card: Busy running compile.py" width="640" />
+<Image src={busy} alt="Session card: Busy running compile.py, with two calls waiting and the Force stop button" width="640" />
 <Image src={stopped} alt="Session card: Stopped" width="640" />
 
 **Stop** closes the project and ends CODESYS, which releases the `.project` file so you can open
 it in the CODESYS IDE. Changes that a failed request left unsaved are discarded.
+
+**Stop** first waits for the running script. While something is in progress, the row also has
+**Force stop** for a session that is stuck. After you confirm, it kills CODESYS immediately:
+unsaved changes are lost, a save or a PLC download in progress can be left incomplete, and the
+running call and all waiting ones fail.
 
 ### Password-protected projects
 

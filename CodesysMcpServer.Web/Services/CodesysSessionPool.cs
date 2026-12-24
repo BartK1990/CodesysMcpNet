@@ -49,19 +49,30 @@ public sealed class CodesysSessionPool : IAsyncDisposable
     public bool Enabled => _options.CurrentValue is { UseCodesys: true, KeepSessionAlive: true };
 
     /// <summary>Runs <paramref name="work"/> on the session of <paramref name="projectPath"/>, under its gate.</summary>
-    public async Task<T> RunAsync<T>(string projectPath, Func<CodesysSession, Task<T>> work, CancellationToken ct)
+    /// <param name="work">Gets the session and its <see cref="CodesysSession.ForceStops"/> from before the wait.</param>
+    public async Task<T> RunAsync<T>(string projectPath, Func<CodesysSession, int, Task<T>> work, CancellationToken ct)
     {
         while (true)
         {
             var entry = GetEntry(projectPath);
-            await entry.Gate.WaitAsync(ct);
+            var forceStopsSeen = entry.Session.ForceStops;
+            Interlocked.Increment(ref entry.Waiting);
+            try
+            {
+                await entry.Gate.WaitAsync(ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref entry.Waiting);
+            }
+
             try
             {
                 // Retired while we waited: the project was reconfigured, pick up the current entry.
                 if (entry.Retired)
                     continue;
 
-                return await work(entry.Session);
+                return await work(entry.Session, forceStopsSeen);
             }
             finally
             {
@@ -70,9 +81,12 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         }
     }
 
-    public CodesysSessionStatus GetStatus(CodesysProject project) =>
-        GetEntry(project.Path).Session.GetStatus() with
+    public CodesysSessionStatus GetStatus(CodesysProject project)
+    {
+        var entry = GetEntry(project.Path);
+        return entry.Session.GetStatus() with
         {
+            QueuedRequests = Volatile.Read(ref entry.Waiting),
             Project = project.Name,
             ProjectPath = project.Path,
             PasswordNeeded = _passwords.Needed(project.Path),
@@ -81,6 +95,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
             PlcLogin = _deviceCredentials.Status(project.Path)?.State,
             PlcUser = _deviceCredentials.Status(project.Path)?.PlcUser,
         };
+    }
 
     /// <summary>Records a session-level failure (e.g. a failed warm-up) for the status display.</summary>
     public void ReportFailure(string projectPath, string message) =>
@@ -106,6 +121,27 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         try
         {
             await entry.Session.StopAsync();
+        }
+        finally
+        {
+            entry.Gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Kills the project's CODESYS at once. The running script and the requests waiting behind
+    /// it fail; requests made after this call start a new session. Not cancellable: it only
+    /// waits for the kill, and must not be left half done.
+    /// </summary>
+    public async Task ForceStopAsync(string projectPath)
+    {
+        var entry = GetEntry(projectPath);
+        entry.Session.RequestForceStop();
+
+        await entry.Gate.WaitAsync();
+        try
+        {
+            await entry.Session.ForceStopAsync();
         }
         finally
         {
@@ -227,5 +263,6 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         public CodesysSession Session { get; } = session;
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public volatile bool Retired;
+        public int Waiting;
     }
 }

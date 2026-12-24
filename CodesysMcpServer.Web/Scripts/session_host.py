@@ -9,6 +9,9 @@ instead of launching CODESYS.exe per request the .NET CodesysSession starts it o
 
 and this script then serves requests until told to stop, keeping the project open.
 
+Once CODESYS is up and this script is about to serve requests, it creates
+config["readyPath"]. The server sends nothing before that.
+
 Queue protocol (all files live in config["queueDirectory"])
 ----------------------------------------------------------
 * The server drops `<id>.req.json` (moved in atomically). The request is the usual
@@ -16,6 +19,8 @@ Queue protocol (all files live in config["queueDirectory"])
 * The host claims it by renaming it to `<id>.req.json.working`, loads the script (its
   mcp_io.run(handler) call only registers the handler in hosted mode), calls the handler
   and writes the envelope to request["resultPath"] exactly like a one-shot run.
+* If the host is done with a request but could not write its result, it leaves
+  `<id>.req.json.unanswered`, so the server does not wait for the result until it times out.
 * A request whose script is "__shutdown__" makes the host close the project and exit.
 
 The host also exits on its own when the server process disappears (so an orphaned
@@ -54,6 +59,7 @@ import codesys_api
 
 REQUEST_SUFFIX = ".req.json"
 CLAIMED_SUFFIX = ".working"
+UNANSWERED_SUFFIX = ".unanswered"
 SHUTDOWN_SCRIPT = "__shutdown__"
 PARENT_CHECK_SECONDS = 2.0
 
@@ -68,6 +74,9 @@ def main():
 
     session = _ProjectSession()
     log("Session host ready (pid parent=%s); watching %s" % (parent_pid, queue))
+
+    if config.get("readyPath"):
+        mcp_io.retry(lambda: _touch(config["readyPath"]))
 
     last_activity = time.time()
     last_parent_check = 0.0
@@ -109,13 +118,14 @@ def main():
 def _serve(session, path):
     """Run one claimed request. Returns True when the host should stop."""
     request = None
+    answered = False
     try:
-        request = _read_json(path)
+        request = mcp_io.retry(lambda: _read_json(path))
         script = request.get("script") or u""
 
         if script == SHUTDOWN_SCRIPT:
             log("Shutdown requested.")
-            mcp_io.emit(request, {"stopping": True}, True, None, echo=False)
+            answered = mcp_io.emit(request, {"stopping": True}, True, None, echo=False)
             return True
 
         started = time.time()
@@ -126,18 +136,27 @@ def _serve(session, path):
         mcp_io.CURRENT_REQUEST = request
         data = handler(request)
 
-        mcp_io.emit(request, data, True, None, echo=False)
+        answered = mcp_io.emit(request, data, True, None, echo=False)
         log("---- %s done in %.2fs ----" % (script, time.time() - started))
-    except Exception as ex:
+    except (Exception, SystemExit) as ex:   # a script calling sys.exit() must not end the host
         message = mcp_io._describe(ex)
         log("FAILED: " + message)
-        mcp_io.emit(request, None, False, mcp_io.error_payload(ex), echo=False)
+        answered = mcp_io.emit(request, None, False, mcp_io.error_payload(ex), echo=False)
         session.discard_unsaved_changes()
     finally:
         mcp_io.CURRENT_REQUEST = None
+        if not answered:
+            _mark_unanswered(path)
         session.remember_disk_state()
 
     return False
+
+
+def _mark_unanswered(claimed_path):
+    try:
+        _touch(claimed_path[:-len(CLAIMED_SUFFIX)] + UNANSWERED_SUFFIX)
+    except Exception as ex:
+        log("Could not report the missing result: " + mcp_io._describe(ex))
 
 
 def _load_handler(script_name):
@@ -308,6 +327,10 @@ def _read_json(path):
         return json.loads(handle.read())
     finally:
         handle.close()
+
+
+def _touch(path):
+    open(path, "w").close()
 
 
 def _try_remove(path):

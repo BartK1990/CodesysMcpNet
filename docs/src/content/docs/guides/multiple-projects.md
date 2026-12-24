@@ -63,10 +63,10 @@ project gets **its own CODESYS instance** with that project kept open:
 
 The session card on the settings page lists every configured project with its own state, so you
 can see at a glance which ones have CODESYS running. Each row has its own **Start** and
-**Stop**, so you can start several sessions at the same time. A project picker next to
+**Stop**, and **Force stop** while it is busy, so you can start several sessions at the same time. A project picker next to
 **View project structure** chooses whose structure is shown.
 
-![Session card with one row per project](../../../assets/screenshots/session-multi.png)
+![Session card with one row per project: ready, busy with a Force stop button, and stopped](../../../assets/screenshots/session-multi.png)
 
 Over REST, pass `project` to `/session`, `/session/start` and `/session/stop`, or read
 `GET /sessions` for all of them.

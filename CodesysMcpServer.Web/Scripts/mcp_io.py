@@ -28,6 +28,7 @@ import codecs
 import json
 import os
 import sys
+import time
 import traceback
 
 RESULT_BEGIN = "<<<MCP_RESULT_BEGIN>>>"
@@ -82,6 +83,8 @@ def emit(request, data=None, ok=True, error=None, echo=True):
     Write the result envelope to the result file and, when `echo` is set, to stdout.
     The file is written under a temporary name and renamed into place, so a reader
     polling for it never sees a half-written envelope.
+
+    Returns whether the result file was written.
     """
     envelope = {"ok": bool(ok), "data": data, "error": error}
 
@@ -111,20 +114,42 @@ def emit(request, data=None, ok=True, error=None, echo=True):
     if isinstance(request, dict):
         result_path = request.get("resultPath")
 
-    if result_path:
+    if not result_path:
+        return False
+
+    try:
+        retry(lambda: _write_result(result_path, text))
+        return True
+    except Exception:
+        print("[mcp] WARNING: could not write result file: " + traceback.format_exc())
+        _flush()
+        return False
+
+
+def retry(action, attempts=10, delay=0.2):
+    """
+    Call `action`, trying again when it raises. For file access: on Windows a virus scanner
+    or indexer can hold a file that was just written for a moment.
+    """
+    for remaining in range(attempts - 1, -1, -1):
         try:
-            temp_path = result_path + ".tmp"
-            handle = codecs.open(temp_path, "w", "utf-8")
-            try:
-                handle.write(text)
-            finally:
-                handle.close()
-            if os.path.exists(result_path):
-                os.remove(result_path)
-            os.rename(temp_path, result_path)
+            return action()
         except Exception:
-            print("[mcp] WARNING: could not write result file: " + traceback.format_exc())
-            _flush()
+            if not remaining:
+                raise
+            time.sleep(delay)
+
+
+def _write_result(result_path, text):
+    temp_path = result_path + ".tmp"
+    handle = codecs.open(temp_path, "w", "utf-8")
+    try:
+        handle.write(text)
+    finally:
+        handle.close()
+    if os.path.exists(result_path):
+        os.remove(result_path)
+    os.rename(temp_path, result_path)
 
 
 def run(handler):
