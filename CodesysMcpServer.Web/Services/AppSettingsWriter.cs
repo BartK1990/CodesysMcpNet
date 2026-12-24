@@ -7,7 +7,7 @@ namespace CodesysMcpServer.Web.Services;
 
 /// <summary>
 /// Backs the settings page (<c>wwwroot/index.html</c>, <c>GET</c>/<c>POST /settings</c>).
-/// Persists the CODESYS executable path, the default project path and any additional projects to
+/// Persists the CODESYS executable path, the project paths and the enabled MCP tools to
 /// <c>appsettings.production.json</c> next to the running binary (<see cref="AppContext.BaseDirectory"/>)
 /// — the same path <c>Program.cs</c> registers as a reloading configuration source, so a save
 /// takes effect immediately without restarting the server. That file is excluded from source
@@ -78,6 +78,47 @@ public sealed class AppSettingsWriter
         if (missing is not null)
             throw new CodesysValidationException($"Project file not found: {missing}");
 
+        await UpdateFileAsync(codesys =>
+        {
+            codesys["ExecutablePath"] = executablePath;
+            codesys["ProjectPath"] = projectPath;
+            codesys["Profile"] = profile;
+            codesys["MaxProjects"] = maxProjects;
+            codesys["AdditionalProjectPaths"] = new JsonArray(additional.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+            codesys["StartSessionOnStartup"] = startOnStartup;
+        }, ct);
+
+        await WaitForReloadAsync(current =>
+            current.ExecutablePath == executablePath &&
+            current.ProjectPath == projectPath &&
+            (current.Profile ?? string.Empty) == profile &&
+            current.EffectiveMaxProjects == maxProjects &&
+            current.AdditionalProjectPaths.SequenceEqual(additional) &&
+            current.StartSessionOnStartup == startOnStartup, ct);
+        return Describe(executablePath, projectPath, profile, maxProjects, additional, startOnStartup);
+    }
+
+    /// <summary>Saves the enabled state of the named MCP tools; the others keep theirs.</summary>
+    public async Task SaveToolsAsync(IReadOnlyDictionary<string, bool> states, CancellationToken ct)
+    {
+        await UpdateFileAsync(codesys =>
+        {
+            if (codesys["Tools"] is not JsonObject tools)
+            {
+                tools = new JsonObject();
+                codesys["Tools"] = tools;
+            }
+
+            foreach (var (name, enabled) in states)
+                tools[name] = enabled;
+        }, ct);
+
+        await WaitForReloadAsync(current => states.All(s => current.IsToolEnabled(s.Key) == s.Value), ct);
+    }
+
+    /// <summary>Applies <paramref name="change"/> to the "Codesys" section, keeping everything else in the file.</summary>
+    private async Task UpdateFileAsync(Action<JsonObject> change, CancellationToken ct)
+    {
         await FileLock.WaitAsync(ct);
         try
         {
@@ -89,45 +130,26 @@ public sealed class AppSettingsWriter
                 root[CodesysOptions.SectionName] = codesys;
             }
 
-            codesys["ExecutablePath"] = executablePath;
-            codesys["ProjectPath"] = projectPath;
-            codesys["Profile"] = profile;
-            codesys["MaxProjects"] = maxProjects;
-            codesys["AdditionalProjectPaths"] = new JsonArray(additional.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
-            codesys["StartSessionOnStartup"] = startOnStartup;
-
+            change(codesys);
             await File.WriteAllTextAsync(_path, root.ToJsonString(WriteOptions), ct);
         }
         finally
         {
             FileLock.Release();
         }
-
-        await WaitForReloadAsync(executablePath, projectPath, profile, maxProjects, additional, startOnStartup, ct);
-        return Describe(executablePath, projectPath, profile, maxProjects, additional, startOnStartup);
     }
 
     /// <summary>
     /// The file watcher reloads configuration shortly after the write. Wait for it (briefly), so
     /// the request right after a save — e.g. the page re-reading <c>/projects</c> — already sees it.
     /// </summary>
-    private async Task WaitForReloadAsync(
-        string executablePath, string projectPath, string profile, int maxProjects, List<string> additional,
-        bool startOnStartup, CancellationToken ct)
+    private async Task WaitForReloadAsync(Func<CodesysOptions, bool> isLoaded, CancellationToken ct)
     {
         var deadline = DateTime.UtcNow + ReloadWait;
         while (DateTime.UtcNow < deadline)
         {
-            var current = _options.CurrentValue;
-            if (current.ExecutablePath == executablePath &&
-                current.ProjectPath == projectPath &&
-                (current.Profile ?? string.Empty) == profile &&
-                current.EffectiveMaxProjects == maxProjects &&
-                current.AdditionalProjectPaths.SequenceEqual(additional) &&
-                current.StartSessionOnStartup == startOnStartup)
-            {
+            if (isLoaded(_options.CurrentValue))
                 return;
-            }
 
             await Task.Delay(50, ct);
         }

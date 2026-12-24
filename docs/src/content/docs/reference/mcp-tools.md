@@ -13,6 +13,10 @@ A failed validation or script run is
 returned to the client as a tool error whose message carries the details (including the
 Python traceback).
 
+All tools are enabled by default. Switch single ones off on the settings page's
+[Tools tab](/CodesysMcpNet/guides/settings-page/#tools-tab): a disabled tool is not listed to
+clients and calls to it are rejected.
+
 ## Projects
 
 | Tool | Inputs | Returns |
