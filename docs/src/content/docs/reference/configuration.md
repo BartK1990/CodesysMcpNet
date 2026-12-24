@@ -24,6 +24,7 @@ change settings through the [settings page](/CodesysMcpNet/guides/settings-page/
   "ScriptsDirectory": "Scripts",
   "WorkDirectory": "C:\\ProgramData\\CodesysMcpNet\\work",
   "TimeoutSeconds": 1200,                 // per script
+  "SessionStartTimeoutSeconds": 300,      // persistent session: how long CODESYS may take to start
   "KeepTempFiles": false,                 // keep request/result files for troubleshooting
   "KeepSessionAlive": true,               // one long-lived CODESYS instead of one per call
   "StartSessionOnStartup": true,          // open the project as soon as the server starts

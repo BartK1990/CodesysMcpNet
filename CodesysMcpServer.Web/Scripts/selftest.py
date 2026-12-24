@@ -670,12 +670,63 @@ def test_codesys_internals():
     check("count constant follows sizeof", any(u"follows the array size" in n for n in report["notes"]), True)
 
 
+def test_session_host():
+    """Runs the real host as a process, without CODESYS: only the queue protocol is checked."""
+    import json
+    import shutil
+    import subprocess
+    import tempfile
+    import time
+
+    print("[session host]")
+    root = tempfile.mkdtemp()
+    path = lambda name: os.path.join(root, name)
+
+    def submit(name, request):
+        with open(path(name + ".tmp"), "w") as handle:
+            handle.write(request if isinstance(request, str) else json.dumps(request))
+        os.rename(path(name + ".tmp"), path(name + ".req.json"))
+
+    def wait_for(name):
+        deadline = time.time() + 20
+        while time.time() < deadline:
+            if os.path.exists(path(name)):
+                return True
+            time.sleep(0.05)
+        return False
+
+    with open(path("config.json"), "w") as handle:
+        json.dump({"queueDirectory": root, "readyPath": path("host.ready"), "pollIntervalMs": 20}, handle)
+    with open(os.devnull, "w") as quiet:
+        host = subprocess.Popen([sys.executable, os.path.join(_HERE, "session_host.py"), path("config.json")],
+                                stdout=quiet, stderr=quiet)
+    try:
+        check("reports ready", wait_for("host.ready"), True)
+
+        submit("a", {"script": "no_such_script.py", "resultPath": path("a.res.json")})
+        check("answers a request", wait_for("a.res.json"), True)
+        check("answered request is not flagged", os.path.exists(path("a.req.json.unanswered")), False)
+
+        submit("b", {"script": "no_such_script.py", "resultPath": os.path.join(root, "missing", "b.res.json")})
+        check("undeliverable result is flagged", wait_for("b.req.json.unanswered"), True)
+
+        submit("c", "not json")
+        check("unreadable request is flagged", wait_for("c.req.json.unanswered"), True)
+
+        submit("d", {"script": "__shutdown__", "resultPath": path("d.res.json")})
+        check("still serves and stops", (wait_for("d.res.json"), host.wait()), (True, 0))
+    finally:
+        if host.poll() is None:
+            host.kill()
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def main():
     for test in (test_gvl, test_struct, test_enum, test_alias, test_pou_kind, test_round_trips,
                  test_name_filter, test_search, test_interval, test_duplicates, test_libraries, test_recipes,
                  test_message_position, test_telecontrol_append, test_codesys_telecontrol,
                  test_dialog_guard, test_declaration_edit, test_dnp3_model, test_online_helpers,
-                 test_codesys_internals):
+                 test_codesys_internals, test_session_host):
         test()
 
     print("")

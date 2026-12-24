@@ -57,7 +57,8 @@ project gets **its own CODESYS instance** with that project kept open:
 - calls for different projects run in parallel; calls for the same project still run one at a
   time;
 - every instance costs memory (often several hundred MB), which is why the default is 1;
-- with `StartSessionOnStartup`, all configured projects are opened when the server starts;
+- with `StartSessionOnStartup`, all configured projects are opened when the server starts,
+  with their CODESYS instances started one after another;
 - removing a project from the list (or lowering **Max projects**) stops its CODESYS and
   releases the project file.
 

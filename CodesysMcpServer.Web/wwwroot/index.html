@@ -991,7 +991,7 @@
           ? `Stopping after ${s.currentScript} finishes…`
           : 'Closing the project and stopping CODESYS…';
       case 'busy':
-        return `Running ${s.currentScript} for ${ago(s.busySince)} · pid ${s.processId} · up ${ago(s.startedAt)}`;
+        return `Running ${s.currentScript} for ${ago(s.busySince)}${s.queuedRequests ? ` · ${s.queuedRequests} waiting` : ''} · pid ${s.processId} · up ${ago(s.startedAt)}`;
       default:
         return `Project open · pid ${s.processId} · up ${ago(s.startedAt)} · ${s.requestsServed} request${s.requestsServed === 1 ? '' : 's'} served`;
     }

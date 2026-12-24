@@ -13,7 +13,8 @@ namespace CodesysMcpServer.Web.Services;
 /// configured project gets its own session (its own CODESYS instance with that project kept
 /// open), so alternating between projects never pays a project reload, and requests for
 /// different projects run side by side. Requests for the same project are still strictly
-/// one at a time: a single CODESYS instance can only run one script at once.
+/// one at a time: a single CODESYS instance can only run one script at once. Starting up is
+/// one at a time across all projects.
 ///
 /// Sessions of projects that are no longer configured are stopped when the configuration
 /// changes, releasing their project files.
@@ -30,6 +31,9 @@ public sealed class CodesysSessionPool : IAsyncDisposable
     private readonly IDisposable? _changeSubscription;
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly object _lock = new();
+
+    // Held while a CODESYS instance starts up, so instances never start side by side.
+    private readonly SemaphoreSlim _startGate = new(1, 1);
 
     public CodesysSessionPool(
         IOptionsMonitor<CodesysOptions> options,
@@ -54,7 +58,16 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         while (true)
         {
             var entry = GetEntry(projectPath);
-            await entry.Gate.WaitAsync(ct);
+            Interlocked.Increment(ref entry.Waiting);
+            try
+            {
+                await entry.Gate.WaitAsync(ct);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref entry.Waiting);
+            }
+
             try
             {
                 // Retired while we waited: the project was reconfigured, pick up the current entry.
@@ -70,9 +83,12 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         }
     }
 
-    public CodesysSessionStatus GetStatus(CodesysProject project) =>
-        GetEntry(project.Path).Session.GetStatus() with
+    public CodesysSessionStatus GetStatus(CodesysProject project)
+    {
+        var entry = GetEntry(project.Path);
+        return entry.Session.GetStatus() with
         {
+            QueuedRequests = Volatile.Read(ref entry.Waiting),
             Project = project.Name,
             ProjectPath = project.Path,
             PasswordNeeded = _passwords.Needed(project.Path),
@@ -81,6 +97,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
             PlcLogin = _deviceCredentials.Status(project.Path)?.State,
             PlcUser = _deviceCredentials.Status(project.Path)?.PlcUser,
         };
+    }
 
     /// <summary>Records a session-level failure (e.g. a failed warm-up) for the status display.</summary>
     public void ReportFailure(string projectPath, string message) =>
@@ -139,7 +156,7 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         {
             if (!_entries.TryGetValue(key, out var entry))
             {
-                entry = new Entry(new CodesysSession(_options, _sessionLogger, key));
+                entry = new Entry(new CodesysSession(_options, _sessionLogger, key, _startGate));
                 _entries[key] = entry;
             }
 
@@ -227,5 +244,6 @@ public sealed class CodesysSessionPool : IAsyncDisposable
         public CodesysSession Session { get; } = session;
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public volatile bool Retired;
+        public int Waiting;
     }
 }

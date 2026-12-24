@@ -13,6 +13,7 @@ namespace CodesysMcpServer.Web.Services;
 /// </param>
 /// <param name="CurrentScript">Script being run right now, if any.</param>
 /// <param name="BusySince">When the current script was submitted.</param>
+/// <param name="QueuedRequests">Requests waiting for the current one to finish (they run one at a time).</param>
 /// <param name="LastError">Last session-level failure (crash, timeout, failed start), cleared by the next success.</param>
 /// <param name="Project">Name of the project this session serves (filled in by <see cref="CodesysSessionPool"/>).</param>
 /// <param name="ProjectPath">Full path of that project.</param>
@@ -38,7 +39,8 @@ public sealed record CodesysSessionStatus(
     bool HasPassword = false,
     bool HasDeviceCredentials = false,
     string? PlcLogin = null,
-    string? PlcUser = null);
+    string? PlcUser = null,
+    int QueuedRequests = 0);
 
 /// <summary>
 /// Keeps one CODESYS instance alive running <c>Scripts/session_host.py</c>, which holds the
@@ -51,6 +53,11 @@ public sealed record CodesysSessionStatus(
 /// the result path) is moved atomically into the queue directory. The host claims it by
 /// renaming it, runs the script and writes the usual envelope to the result path, which
 /// this class polls for. See session_host.py for the host side.
+///
+/// Nothing is queued before the host reports (through a ready file) that CODESYS is up, and
+/// only one session starts at a time: several CODESYS instances starting together compete
+/// for the same installation and profile files. A host that is up but does not claim a request
+/// is stale: it is replaced and the request, which never ran, is sent to the new one.
 ///
 /// Lifetime
 /// --------
@@ -70,15 +77,22 @@ public sealed class CodesysSession : IAsyncDisposable
 {
     private const string HostScript = "session_host.py";
     private const string ShutdownScript = "__shutdown__";
+    private const string UnansweredSuffix = ".unanswered";
     private const int OutputTailLines = 200;
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan ShutdownGracePeriod = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan KillGracePeriod = TimeSpan.FromSeconds(10);
+
+    // Normally a fraction of a second. Generous because the host first finishes cleaning up
+    // after the previous request (e.g. closing the project to discard unsaved changes).
+    private static readonly TimeSpan ClaimTimeout = TimeSpan.FromSeconds(60);
 
     private readonly IOptionsMonitor<CodesysOptions> _optionsMonitor;
     private readonly ILogger _logger;
     private readonly string _key;
+    private readonly SemaphoreSlim _startGate;
     private readonly Queue<string> _outputTail = new();
 
     private Process? _process;
@@ -91,15 +105,18 @@ public sealed class CodesysSession : IAsyncDisposable
     private volatile string? _currentScript;
     private DateTimeOffset? _busySince;
     private volatile bool _stopping;
+    private volatile bool _disposed;
     private string? _lastError;
     private DateTimeOffset? _lastErrorAt;
 
     /// <param name="key">Names this session's queue directory and config file under the work directory.</param>
-    public CodesysSession(IOptionsMonitor<CodesysOptions> options, ILogger logger, string key)
+    /// <param name="startGate">Shared by all sessions, so that only one CODESYS starts at a time.</param>
+    public CodesysSession(IOptionsMonitor<CodesysOptions> options, ILogger logger, string key, SemaphoreSlim startGate)
     {
         _optionsMonitor = options;
         _logger = logger;
         _key = key;
+        _startGate = startGate;
     }
 
     private CodesysOptions Options => _optionsMonitor.CurrentValue;
@@ -184,31 +201,89 @@ public sealed class CodesysSession : IAsyncDisposable
         string resultPath,
         CancellationToken ct)
     {
-        var process = await EnsureStartedAsync(scriptsDirectory, workDirectory);
+        for (var attempt = 1; ; attempt++)
+        {
+            var process = await EnsureStartedAsync(scriptsDirectory, workDirectory, ct);
+
+            // A caller that gave up during start-up still leaves a warm session for the next one.
+            ct.ThrowIfCancellationRequested();
+
+            var elapsed = await SubmitAsync(process, scriptName, requestPath, resultPath, ct);
+            if (elapsed is not null)
+            {
+                _requestsServed++;
+                return elapsed.Value;
+            }
+
+            // The host never picked the request up, so nothing ran and it is safe to send it again.
+            await DiscardProcessAsync(process);
+            if (attempt == 2)
+            {
+                throw new ScriptExecutionException(
+                    scriptName,
+                    $"The CODESYS session did not pick up '{scriptName}', not even after a restart. The script did not run.",
+                    stderr: OutputTail());
+            }
+
+            _logger.LogWarning("CODESYS session {Key} did not pick up {Script}; restarting it and sending the request again", _key, scriptName);
+        }
+    }
+
+    /// <summary>
+    /// Hands one request to a ready host and waits for its result. Returns null when the host
+    /// exited or stalled without claiming it; the request file is then back at <paramref name="requestPath"/>.
+    /// </summary>
+    private async Task<TimeSpan?> SubmitAsync(
+        Process process, string scriptName, string requestPath, string resultPath, CancellationToken ct)
+    {
         var queuedPath = Path.Combine(_queueDirectory!, Path.GetFileName(requestPath));
+        var unansweredPath = queuedPath + UnansweredSuffix;
 
         File.Move(requestPath, queuedPath);
 
         var stopwatch = Stopwatch.StartNew();
         var timeout = TimeSpan.FromSeconds(Math.Max(1, Options.TimeoutSeconds));
-        var withdrawn = false;
+        var cancellationSeen = false;
 
         while (!File.Exists(resultPath))
         {
-            if (process.HasExited)
+            var exited = !IsRunning(process);
+
+            // Requests are sent one at a time, so a live host is idle now and claims within one
+            // poll interval. The withdrawal settles the race: if it succeeds, the script never ran.
+            if ((exited || stopwatch.Elapsed > ClaimTimeout) && TryWithdraw(queuedPath, requestPath))
+                return null;
+
+            if (exited)
             {
+                // It may have answered just before exiting.
+                if (File.Exists(resultPath))
+                    break;
+
+                var exitCode = ExitCodeOf(process);
                 throw new ScriptExecutionException(
                     scriptName,
-                    $"The CODESYS session exited (code {process.ExitCode}) while running '{scriptName}'. " +
+                    $"The CODESYS session exited (code {exitCode?.ToString() ?? "unknown"}) while running '{scriptName}'. " +
                     "It will be restarted on the next request.",
-                    process.ExitCode,
+                    exitCode,
+                    stderr: OutputTail());
+            }
+
+            // Written by the host when it is done with a request but could not deliver the result.
+            if (File.Exists(unansweredPath))
+            {
+                TryDelete(unansweredPath);
+                throw new ScriptExecutionException(
+                    scriptName,
+                    $"The CODESYS session finished '{scriptName}' but could not deliver its result (see the server log). " +
+                    "Changes it made may have been saved: check the project before repeating the call.",
                     stderr: OutputTail());
             }
 
             if (stopwatch.Elapsed > timeout)
             {
                 _logger.LogWarning("Script {Script} timed out after {Timeout}s; killing the CODESYS session", scriptName, Options.TimeoutSeconds);
-                Kill(process);
+                await DiscardProcessAsync(process);
                 throw new ScriptExecutionException(
                     scriptName,
                     $"Script '{scriptName}' timed out after {Options.TimeoutSeconds}s. The CODESYS session was terminated " +
@@ -218,10 +293,10 @@ public sealed class CodesysSession : IAsyncDisposable
 
             // A request the host has not picked up yet can be withdrawn cleanly. Once claimed it
             // cannot be interrupted without killing the session, so it is allowed to finish.
-            if (ct.IsCancellationRequested && !withdrawn)
+            if (ct.IsCancellationRequested && !cancellationSeen)
             {
-                withdrawn = true;
-                if (TryWithdraw(queuedPath))
+                cancellationSeen = true;
+                if (TryWithdraw(queuedPath, requestPath))
                     ct.ThrowIfCancellationRequested();
 
                 _logger.LogInformation("Request for {Script} was cancelled but CODESYS is already running it; waiting for it to finish", scriptName);
@@ -230,7 +305,6 @@ public sealed class CodesysSession : IAsyncDisposable
             await Task.Delay(PollInterval, CancellationToken.None);
         }
 
-        _requestsServed++;
         return stopwatch.Elapsed;
     }
 
@@ -274,7 +348,7 @@ public sealed class CodesysSession : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "CODESYS session did not stop gracefully; killing it");
-            Kill(process);
+            await KillAsync(process);
         }
         finally
         {
@@ -282,9 +356,14 @@ public sealed class CodesysSession : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync() => await StopAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;   // an in-flight request must not start CODESYS again
+        await StopAsync();
+    }
 
-    private async Task<Process> EnsureStartedAsync(string scriptsDirectory, string workDirectory)
+    /// <summary>Returns the running host, starting one first if needed. It is ready for requests on return.</summary>
+    private async Task<Process> EnsureStartedAsync(string scriptsDirectory, string workDirectory, CancellationToken ct)
     {
         var options = Options;
         var signature = string.Join('|',
@@ -310,14 +389,32 @@ public sealed class CodesysSession : IAsyncDisposable
             _process = null;
         }
 
+        await _startGate.WaitAsync(ct);
+        try
+        {
+            return await StartAsync(options, signature, scriptsDirectory, workDirectory);
+        }
+        finally
+        {
+            _startGate.Release();
+        }
+    }
+
+    private async Task<Process> StartAsync(CodesysOptions options, string signature, string scriptsDirectory, string workDirectory)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
         var sessionsDirectory = Path.Combine(workDirectory, "sessions");
         _queueDirectory = Path.Combine(sessionsDirectory, _key);
         ResetQueueDirectory(_queueDirectory);
 
+        // A new name per start, so a leftover file can never pass for this host's signal.
+        var readyPath = Path.Combine(_queueDirectory, $"{Guid.NewGuid():N}.ready");
         var configPath = Path.Combine(sessionsDirectory, _key + ".json");
         var config = new
         {
             queueDirectory = _queueDirectory,
+            readyPath,
             parentProcessId = Environment.ProcessId,
             pollIntervalMs = (int)PollInterval.TotalMilliseconds,
             idleShutdownSeconds = Math.Max(0, options.SessionIdleMinutes) * 60,
@@ -368,7 +465,43 @@ public sealed class CodesysSession : IAsyncDisposable
         _signature = signature;
         _startedAt = DateTimeOffset.UtcNow;
         _requestsServed = 0;
+
+        await WaitUntilReadyAsync(process, readyPath, options);
         return process;
+    }
+
+    private async Task WaitUntilReadyAsync(Process process, string readyPath, CodesysOptions options)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var timeoutSeconds = Math.Max(1, options.SessionStartTimeoutSeconds);
+
+        while (!File.Exists(readyPath))
+        {
+            if (!IsRunning(process))
+            {
+                var exitCode = ExitCodeOf(process);
+                throw new ScriptExecutionException(
+                    HostScript,
+                    $"CODESYS exited (code {exitCode?.ToString() ?? "unknown"}) while starting. Check Codesys:ExecutablePath and Codesys:Profile.",
+                    exitCode,
+                    stderr: OutputTail());
+            }
+
+            if (stopwatch.Elapsed.TotalSeconds > timeoutSeconds)
+            {
+                _logger.LogWarning("CODESYS session {Key} was not ready after {Timeout}s; killing it", _key, timeoutSeconds);
+                await DiscardProcessAsync(process);
+                throw new ScriptExecutionException(
+                    HostScript,
+                    $"CODESYS was not ready {timeoutSeconds}s after it was started (Codesys:SessionStartTimeoutSeconds) and was " +
+                    "terminated. No script ran; the next request starts it again.",
+                    stderr: OutputTail());
+            }
+
+            await Task.Delay(PollInterval);
+        }
+
+        _logger.LogInformation("CODESYS session {Key} is ready after {Elapsed:0.0}s", _key, stopwatch.Elapsed.TotalSeconds);
     }
 
     private async Task EnqueueAsync(string id, object request)
@@ -405,16 +538,15 @@ public sealed class CodesysSession : IAsyncDisposable
             return string.Join(Environment.NewLine, _outputTail);
     }
 
-    private bool TryWithdraw(string queuedPath)
+    private static bool TryWithdraw(string queuedPath, string requestPath)
     {
         try
         {
             // Atomic with respect to the host's own rename: exactly one of the two wins.
-            File.Move(queuedPath, queuedPath + ".cancelled");
-            File.Delete(queuedPath + ".cancelled");
+            File.Move(queuedPath, requestPath);
             return true;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }
@@ -425,15 +557,30 @@ public sealed class CodesysSession : IAsyncDisposable
         Directory.CreateDirectory(directory);
 
         foreach (var stale in Directory.EnumerateFiles(directory))
+            TryDelete(stale);
+    }
+
+    private void TryDelete(string path)
+    {
+        try
         {
-            try
-            {
-                File.Delete(stale);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Could not delete stale queue file {Path}", stale);
-            }
+            File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not delete queue file {Path}", path);
+        }
+    }
+
+    private static int? ExitCodeOf(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;   // already disposed by a server shutdown
         }
     }
 
@@ -449,12 +596,26 @@ public sealed class CodesysSession : IAsyncDisposable
         }
     }
 
-    private void Kill(Process process)
+    /// <summary>Kills a host that is of no use any more, so the next request starts a new one.</summary>
+    private async Task DiscardProcessAsync(Process process)
+    {
+        await KillAsync(process);
+        if (ReferenceEquals(_process, process))
+            _process = null;
+        process.Dispose();
+    }
+
+    // Waits for the process to be gone: until then it holds the project file locked.
+    private async Task KillAsync(Process process)
     {
         try
         {
-            if (!process.HasExited)
-                process.Kill(entireProcessTree: true);
+            if (!IsRunning(process))
+                return;
+
+            process.Kill(entireProcessTree: true);
+            using var grace = new CancellationTokenSource(KillGracePeriod);
+            await process.WaitForExitAsync(grace.Token);
         }
         catch (Exception ex)
         {

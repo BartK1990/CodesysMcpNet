@@ -66,8 +66,17 @@ public sealed class CodesysOptions
     /// </summary>
     public string WorkDirectory { get; set; } = @"C:\ProgramData\CodesysMcpNet\work";
 
-    /// <summary>Per-script timeout in seconds. CODESYS start-up alone can take a minute.</summary>
+    /// <summary>
+    /// Per-script timeout in seconds. Includes CODESYS start-up (which can take a minute) only
+    /// when <see cref="KeepSessionAlive"/> is off.
+    /// </summary>
     public int TimeoutSeconds { get; set; } = 1200;
+
+    /// <summary>
+    /// How long a persistent session may take to start CODESYS, before it is terminated and the
+    /// request fails. Opening the project comes after that and counts towards <see cref="TimeoutSeconds"/>.
+    /// </summary>
+    public int SessionStartTimeoutSeconds { get; set; } = 300;
 
     /// <summary>Keep the temporary request/result files for troubleshooting.</summary>
     public bool KeepTempFiles { get; set; }
