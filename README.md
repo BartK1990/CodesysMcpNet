@@ -87,6 +87,11 @@ CODESYS and opens every configured project right after the server starts. Clear 
 CODESYS only on the first request (or with **Start** on the session card); it takes effect on
 the next server start.
 
+The **Tools** tab lists every MCP tool with a checkbox (all enabled by default) and a **?** icon
+that shows its description. A disabled tool is hidden from MCP clients and calls to it are
+rejected; the REST endpoints are not affected. Changes are saved immediately to `Codesys:Tools`
+and need no restart, but a connected client has to reconnect to refresh its tool list.
+
 `appsettings.production.json` is intentionally **not** built, published, or committed: it's
 excluded from the project's `Content` items in
 [McpServer.csproj](McpServer/McpServer.csproj) and listed in `.gitignore`. It only ever
@@ -105,6 +110,8 @@ walks the server's own filesystem (drives → folders → files, filtered to `.e
 |---|---|---|
 | GET  | `/settings` | – → `{ executablePath, projectPath, profile, executableExists, projectExists, maxProjects, maxProjectsLimit, additionalProjects: [{path, exists}], startSessionOnStartup }` |
 | POST | `/settings` | `{ executablePath, projectPath, profile?, maxProjects?, additionalProjectPaths?, startSessionOnStartup? }` → same shape, `400` if a path doesn't exist or there are more projects than `maxProjects` |
+| GET  | `/tools` | – → `[{ name, description, enabled }]`, every MCP tool |
+| POST | `/tools` | `{ tools: { "<name>": true \| false } }` → same shape as `GET /tools`, `400` for an unknown tool; unnamed tools keep their state |
 | GET  | `/files` | `path?` (omit for the drive list), `filter?` (e.g. `.exe`) → `{ path, parent, entries: [{name, fullPath, isDirectory}] }` |
 
 ## Endpoints
@@ -417,14 +424,15 @@ See the [Modbus guide](docs/src/content/docs/guides/modbus.md) for request examp
   "KeepTempFiles": false,
   "KeepSessionAlive": true,               // one long-lived CODESYS instead of one per call
   "StartSessionOnStartup": true,          // open the project as soon as the server starts
-  "SessionIdleMinutes": 0                 // >0 stops CODESYS after that much idle time
+  "SessionIdleMinutes": 0,                // >0 stops CODESYS after that much idle time
+  "Tools": {}                             // MCP tools by name, e.g. { "plc_online": false }; unlisted = enabled
 }
 ```
 
 `ExecutablePath`, `ProjectPath`, `Profile`, `MaxProjects`, `AdditionalProjectPaths` and
 `StartSessionOnStartup` are the fields the [settings page](#settings-page) edits, and it writes them to `appsettings.production.json`, not this file — treat the
 values above as first-run defaults / a template for that generated file, not something you
-need to hand-edit day to day.
+need to hand-edit day to day. The page's Tools tab writes `Tools` to the same file.
 
 **Set `ExecutablePath` and `Profile` to match your installation** — the exact profile
 name is what `CODESYS.exe --profile=` expects (see the CODESYS installation directory).

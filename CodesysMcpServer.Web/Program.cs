@@ -4,6 +4,7 @@ using CodesysMcpServer.Web.Logging;
 using CodesysMcpServer.Web.Mcp;
 using CodesysMcpServer.Web.Models;
 using CodesysMcpServer.Web.Services;
+using ModelContextProtocol.Protocol;
 
 // Launched by a stdio-only MCP client: forward to the running HTTP server instead of hosting.
 if (StdioProxy.TryGetEndpoint(args, out var proxyEndpoint))
@@ -72,14 +73,41 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.WriteIndented = true;
 });
 
+builder.Services.AddSingleton<ToolCatalog>();
+ToolCatalog? toolCatalog = null; // resolved once the app is built, used by the filters below
+
 // Same CodesysOperations the REST endpoints below use, exposed as MCP tools over
 // Streamable HTTP at /mcp. See Mcp/CodesysTools.cs.
 builder.Services
     .AddMcpServer()
     .WithHttpTransport()
-    .WithTools<CodesysTools>();
+    .WithTools<CodesysTools>()
+    // Tools switched off on the settings page are neither listed nor callable. Checked per
+    // request, so a change applies without restarting the server.
+    .WithRequestFilters(filters => filters
+        .AddListToolsFilter(next => async (context, ct) =>
+        {
+            var result = await next(context, ct);
+            result.Tools = result.Tools.Where(t => toolCatalog!.IsEnabled(t.Name)).ToList();
+            return result;
+        })
+        .AddCallToolFilter(next => (context, ct) =>
+            toolCatalog!.IsEnabled(context.Params.Name)
+                ? next(context, ct)
+                : ValueTask.FromResult(new CallToolResult
+                {
+                    IsError = true,
+                    Content =
+                    [
+                        new TextContentBlock
+                        {
+                            Text = $"The tool '{context.Params.Name}' is disabled. The user can enable it on the Tools tab of the server's settings page.",
+                        },
+                    ],
+                })));
 
 var app = builder.Build();
+toolCatalog = app.Services.GetRequiredService<ToolCatalog>();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -229,6 +257,28 @@ app.MapPost("/settings", async (SettingsRequest request, CancellationToken ct) =
     .WithName("SaveSettings")
     .WithTags("Settings")
     .WithSummary("Create or update appsettings.production.json with the CODESYS executable, project paths and project limit.");
+
+app.MapGet("/tools", () => Results.Json(toolCatalog.List()))
+    .WithName("ListTools")
+    .WithTags("Settings")
+    .WithSummary("Every MCP tool with its description and whether it is enabled.");
+
+app.MapPost("/tools", async (ToolsRequest request, CancellationToken ct) =>
+    {
+        try
+        {
+            RequestValidator.Validate(request);
+
+            return Results.Json(await toolCatalog.SaveAsync(request.Tools!, ct));
+        }
+        catch (CodesysValidationException ex)
+        {
+            return ValidationProblemResult(ex);
+        }
+    })
+    .WithName("SaveTools")
+    .WithTags("Settings")
+    .WithSummary("Enable or disable MCP tools by name. REST endpoints are not affected.");
 
 app.MapGet("/files", (string? path, string? filter) =>
     {

@@ -276,6 +276,57 @@
   #banner.ok { display: block; background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
   #banner.err { display: block; background: color-mix(in srgb, var(--err) 15%, transparent); color: var(--err); }
 
+  /* Tabs */
+  .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); margin-bottom: 1.5rem; }
+  .tabs button {
+    background: none;
+    color: var(--muted);
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    padding: 0.5rem 1rem;
+  }
+  .tabs button[aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); }
+  .tabs button:focus-visible, .tool-info:focus-visible, #tool-popup button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  /* Tools tab */
+  #tools-list { margin-top: 0.75rem; }
+  .tool-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; border-top: 1px solid var(--border); }
+  .tool-row label { display: flex; align-items: center; gap: 0.6rem; margin: 0; font-weight: 500; cursor: pointer; }
+  .tool-row input { margin: 0; }
+  .tool-row label span { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.9rem; }
+  .tool-row.off label span { color: var(--muted); }
+  .tool-info {
+    width: 1.35rem;
+    height: 1.35rem;
+    padding: 0;
+    flex: none;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.75rem;
+    line-height: 1;
+  }
+  .tool-info:hover, .tool-info[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
+  #tool-popup {
+    position: absolute;
+    z-index: 5;
+    width: min(420px, calc(100vw - 2rem));
+    padding: 0.8rem 1rem;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  #tool-popup[hidden] { display: none; }
+  .tool-popup-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.35rem; }
+  .tool-popup-head strong { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .tool-popup-head button { background: none; color: var(--muted); padding: 0 0.35rem; font-size: 1.2rem; line-height: 1.2; }
+  .tool-popup-head button:hover { color: var(--fg); }
+
   /* File picker modal */
   .modal-backdrop {
     display: none;
@@ -321,6 +372,12 @@
 <body>
 <main>
   <h1>CODESYS MCP Server <span class="version" id="app-version" title="Server version"></span></h1>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true">Settings</button>
+    <button type="button" role="tab" id="tab-tools" aria-controls="panel-tools" aria-selected="false">Tools</button>
+  </div>
+
+  <div role="tabpanel" id="panel-settings" aria-labelledby="tab-settings">
   <p class="sub">
     The executable and project(s) below are what every REST endpoint and MCP tool acts on.
     Saving writes <code>appsettings.production.json</code> next to the server and takes
@@ -400,7 +457,25 @@
     <div class="status" id="structure-status">&nbsp;</div>
     <div id="structure-tree"></div>
   </div>
+  </div>
+
+  <div role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" hidden>
+    <p class="sub">
+      The tools offered to MCP clients. A disabled tool is hidden from them and calls to it are
+      rejected. Changes are saved immediately; reconnect a client that still shows the old list.
+    </p>
+    <div class="status" id="tools-status" role="status">Loading…</div>
+    <div id="tools-list"></div>
+  </div>
 </main>
+
+<div id="tool-popup" role="dialog" aria-labelledby="tool-popup-name" hidden>
+  <div class="tool-popup-head">
+    <strong id="tool-popup-name"></strong>
+    <button type="button" id="tool-popup-close" aria-label="Close" title="Close (Z or Esc)">×</button>
+  </div>
+  <div id="tool-popup-text"></div>
+</div>
 
 <div class="modal-backdrop" id="browser-backdrop">
   <div class="modal">
@@ -1208,6 +1283,167 @@
   }
 
   refreshSessions();
+
+  // ---------------------------------------------------------------------
+  // Tabs. The Tools tab is also reachable as /#tools.
+  // ---------------------------------------------------------------------
+  const tabs = ['settings', 'tools'].map((name) => ({
+    name,
+    button: document.getElementById('tab-' + name),
+    panel: document.getElementById('panel-' + name),
+  }));
+
+  function showTab(name) {
+    closeToolPopup();
+    for (const t of tabs) {
+      t.button.setAttribute('aria-selected', String(t.name === name));
+      t.panel.hidden = t.name !== name;
+    }
+    if (name === 'tools') loadTools();
+  }
+
+  function showTabFromHash() {
+    showTab(location.hash === '#tools' ? 'tools' : 'settings');
+  }
+
+  for (const t of tabs) {
+    t.button.addEventListener('click', () => {
+      history.replaceState(null, '', t.name === 'tools' ? '#tools' : location.pathname);
+      showTab(t.name);
+    });
+  }
+  window.addEventListener('hashchange', showTabFromHash);
+
+  // ---------------------------------------------------------------------
+  // Tools tab: GET /tools lists every MCP tool; a checkbox saves its own
+  // state right away with POST /tools.
+  // ---------------------------------------------------------------------
+  const toolsStatus = document.getElementById('tools-status');
+  const toolsList = document.getElementById('tools-list');
+  const toolPopup = document.getElementById('tool-popup');
+  const toolPopupClose = document.getElementById('tool-popup-close');
+  let toolPopupButton = null;            // the info icon whose popup is open
+  let toolSaves = Promise.resolve();     // saves run one after the other, in click order
+
+  function setToolsStatus(text, kind) {
+    toolsStatus.textContent = text;
+    toolsStatus.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function showToolCount() {
+    const boxes = Array.from(toolsList.querySelectorAll('input'));
+    setToolsStatus(`${boxes.filter((b) => b.checked).length} of ${boxes.length} tools enabled.`);
+  }
+
+  async function loadTools() {
+    await toolSaves;
+    try {
+      const res = await fetch('/tools');
+      if (!res.ok) throw new Error();
+      const tools = await res.json();
+      closeToolPopup();
+      toolsList.replaceChildren(...tools.map(makeToolRow));
+      showToolCount();
+    } catch {
+      setToolsStatus('Could not load the tools.', 'err');
+    }
+  }
+
+  function makeToolRow(tool) {
+    const row = document.createElement('div');
+    const label = document.createElement('label');
+    const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: tool.enabled });
+    const name = Object.assign(document.createElement('span'), { textContent: tool.name });
+    const info = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'tool-info', textContent: '?', title: 'What does this tool do?',
+    });
+    info.setAttribute('aria-label', `About ${tool.name}`);
+    info.setAttribute('aria-expanded', 'false');
+
+    const update = () => { row.className = 'tool-row' + (box.checked ? '' : ' off'); };
+    update();
+
+    box.addEventListener('change', () => {
+      const enabled = box.checked;
+      update();
+      toolSaves = toolSaves.then(async () => {
+        const error = await saveTool(tool.name, enabled);
+        if (error) {
+          box.checked = !enabled;
+          update();
+          setToolsStatus(error, 'err');
+        } else {
+          showToolCount();
+        }
+      });
+    });
+    info.addEventListener('click', () => {
+      if (toolPopupButton === info) closeToolPopup();
+      else openToolPopup(info, tool);
+    });
+
+    label.append(box, name);
+    row.append(label, info);
+    return row;
+  }
+
+  // Returns an error message, or '' when the state was saved.
+  async function saveTool(name, enabled) {
+    try {
+      const res = await fetch('/tools', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tools: { [name]: enabled } }),
+      });
+      if (res.ok) return '';
+      const data = await res.json().catch(() => ({}));
+      return data.detail || `Could not save ${name} (HTTP ${res.status}).`;
+    } catch {
+      return `Could not save ${name}: the server is not reachable.`;
+    }
+  }
+
+  function openToolPopup(button, tool) {
+    closeToolPopup();
+    toolPopupButton = button;
+    button.setAttribute('aria-expanded', 'true');
+    document.getElementById('tool-popup-name').textContent = tool.name;
+    document.getElementById('tool-popup-text').textContent = tool.description || 'No description.';
+    toolPopup.hidden = false;
+
+    // Below the icon, or above it when there is no room below; always within the window.
+    const icon = button.getBoundingClientRect();
+    const { width, height } = toolPopup.getBoundingClientRect();
+    const viewWidth = document.documentElement.clientWidth;
+    const left = Math.max(16, Math.min(icon.left, viewWidth - width - 16));
+    const above = icon.bottom + 6 + height > window.innerHeight && icon.top - 6 - height >= 0;
+    const top = above ? icon.top - 6 - height : icon.bottom + 6;
+    toolPopup.style.left = `${left + window.scrollX}px`;
+    toolPopup.style.top = `${top + window.scrollY}px`;
+    toolPopupClose.focus({ preventScroll: true });
+  }
+
+  function closeToolPopup() {
+    if (!toolPopupButton) return;
+    // Only hand the focus back if it is still in the popup, not when the user clicked elsewhere.
+    if (toolPopup.contains(document.activeElement)) toolPopupButton.focus({ preventScroll: true });
+    toolPopupButton.setAttribute('aria-expanded', 'false');
+    toolPopupButton = null;
+    toolPopup.hidden = true;
+  }
+
+  toolPopupClose.addEventListener('click', closeToolPopup);
+  document.addEventListener('pointerdown', (e) => {
+    // The icon's own click handler toggles its popup.
+    if (toolPopupButton && !toolPopup.contains(e.target) && !toolPopupButton.contains(e.target)) closeToolPopup();
+  });
+  document.addEventListener('keydown', (e) => {
+    const isZ = e.key.toLowerCase() === 'z' && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (toolPopupButton && (isZ || e.key === 'Escape')) closeToolPopup();
+  });
+  window.addEventListener('resize', closeToolPopup);
+
+  showTabFromHash();
 
   // ---------------------------------------------------------------------
   // Browse… file picker. There is no way for a web page to learn the real
