@@ -65,7 +65,7 @@ const sessionStates = {
   busy: {
     enabled: true, state: 'busy', processId: 11872, startedAt: minutesAgo(43),
     busySince: new Date(Date.now() - 4_000).toISOString(), currentScript: 'compile.py',
-    requestsServed: 37, lastError: null,
+    requestsServed: 37, queuedRequests: 2, lastError: null,
   },
   stopped: {
     enabled: true, state: 'stopped', processId: null, startedAt: null,
