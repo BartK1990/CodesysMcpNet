@@ -598,6 +598,21 @@ def test_online_helpers():
     check("ip from address", online_api._ip_of(u"0C47.1000.2DDC.7F00.0001"), u"127.0.0.1:11740")
     check("ip from LAN address", online_api._ip_of(u"3001.1000.2DDC.C0A8.0037"), u"192.168.0.55:11740")
     check("no ip", online_api._ip_of(u"0001"), None)
+    # The device keeps the values of earlier settings; the tracking mode says which one is used.
+    address = u"0301.1000.2DDC.C0A8.000A"
+    stored = {"scanned_ip_address_and_port": u"127.0.0.1:11742", "device_name": u"plc"}
+
+    def target(mode, address, settings):
+        found = online_api.connection_target(mode, address, settings)
+        return found["connectBy"], found["address"], found["ipAddress"], found["deviceName"]
+
+    check("connects by ip", target(u"IPAddressTcp", address, stored), ("ipAddress", None, u"127.0.0.1:11742", None))
+    check("default port is added", target(u"IPAddressTcp", address, {"scanned_ip_address_and_port": u"127.0.0.1"}),
+          ("ipAddress", None, u"127.0.0.1:11740", None))
+    check("connects by address", target(u"Dummy", address, stored), ("address", address, u"192.168.0.10:11740", None))
+    check("connects by name", target(u"Name", address, stored), ("deviceName", None, None, u"plc"))
+    check("engine without tracking mode", target(None, address, stored), (None, address, u"192.168.0.10:11740", None))
+    check("no connection set", target(u"Dummy", None, {}), (None, None, None, None))
     check("operating flags", online_api.operation_flags(u"program_loaded, bootproject_valid"),
           [u"program_loaded", u"bootproject_valid"])
     check("numeric operating flags", online_api.operation_flags(4097),
