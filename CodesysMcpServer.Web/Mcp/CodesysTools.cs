@@ -308,7 +308,7 @@ public sealed class CodesysTools
         Run(() => _ops.CreateBootApplicationAsync(request, project, ct));
 
     [McpServerTool(Name = "plc_connection")]
-    [Description("Communication settings of the project's PLC: the gateway and device address the online tools connect through (ipAddress shows an IP address in it), plus the gateways configured in CODESYS. Set the PLC with ipAddress (and port, default 11740), address or deviceName, which saves the project; scan lists PLCs the gateway finds on its network (PLCs behind NAT such as a Docker container do not answer a scan: set ipAddress instead, e.g. 127.0.0.1 for a container publishing port 11740). Acts on the default project unless project names another configured one.")]
+    [Description("Communication settings of the project's PLC: the gateway and the PLC the online tools connect to, plus the gateways configured in CODESYS. connectBy tells what CODESYS connects by (ipAddress, address or deviceName) and the field of that name holds its value; fields not in use are null (with address, ipAddress shows the IP address in it), and details may still hold values of earlier settings. Set the PLC with ipAddress (and port, default 11740), address or deviceName, which saves the project; scan lists PLCs the gateway finds on its network (PLCs behind NAT such as a Docker container do not answer a scan: set ipAddress instead, e.g. 127.0.0.1 for a container publishing port 11740). Acts on the default project unless project names another configured one.")]
     public Task<JsonElement> PlcConnectionAsync(PlcConnectionRequest request,
         [Description(ProjectDescription)] string? project = null, CancellationToken ct = default) =>
         Run(() => _ops.PlcConnectionAsync(request, project, ct));

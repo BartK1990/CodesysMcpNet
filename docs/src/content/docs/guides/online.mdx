@@ -10,8 +10,20 @@ ever accepted for you.
 
 ## 1. Set the connection
 
-`plc_connection` (`POST /plc/connection`) with no arguments shows the device's gateway and
-address and the gateways configured in CODESYS. Set the PLC with one of:
+`plc_connection` (`POST /plc/connection`) with no arguments shows the device's gateway, the PLC it
+connects to and the gateways configured in CODESYS. `connectBy` tells what CODESYS connects by:
+
+| `connectBy` | Filled in |
+|---|---|
+| `ipAddress` | `ipAddress`, with the port (`127.0.0.1:11742`) |
+| `address` | `address`, and `ipAddress` with the IP address it contains, if any |
+| `deviceName` | `deviceName` |
+
+The other fields are null. CODESYS keeps values of earlier settings in the project; they can still
+appear under `details` but are not used. `connectBy` is null when nothing is set, or when the CODESYS
+version does not tell which setting it uses; `address` then shows the stored address.
+
+Set the PLC with one of:
 
 - `ipAddress` (and `port`, default 11740), e.g. `{"ipAddress": "192.168.0.10"}`;
 - `address`, the bus-independent address from a scan (`0301.1000.2DDC.C0A8.000A`);

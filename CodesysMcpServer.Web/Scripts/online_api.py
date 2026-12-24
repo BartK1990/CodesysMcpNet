@@ -259,6 +259,7 @@ def communication_settings(device):
         if gateway["guid"].lower() == (gateway_guid or u"").lower():
             gateway_name = gateway["name"]
     settings = {}
+    mode = None
     try:
         comm = device.get_device_communication_settings()
         for name in ("device_name", "device_address", "scanned_device_name", "scanned_ip_address_and_port",
@@ -270,6 +271,7 @@ def communication_settings(device):
                 settings[name] = None if value is None else (value if isinstance(value, (bool, int)) else str(value))
             except Exception:
                 pass
+        mode = enum_name(getattr(comm, "TrackingMode", None))
     except Exception:
         pass
     address = None
@@ -277,14 +279,40 @@ def communication_settings(device):
         address = str(device.get_address()) or None
     except Exception:
         pass
-    return {
+    result = {
         "device": object_name(device),
         "gateway": gateway_name,
         "gatewayGuid": gateway_guid,
-        "address": address,
-        "ipAddress": _ip_of(address),
         "details": settings,
     }
+    result.update(connection_target(mode, address, settings))
+    return result
+
+
+def connection_target(mode, address, settings):
+    """
+    What CODESYS connects by: connectBy (ipAddress, address or deviceName) and its value.
+
+    A device keeps the values of earlier settings: setting an IP address leaves the old
+    address in place, and setting an address leaves the old IP address. Only the engine's
+    tracking mode tells which one is used, so the unused ones are reported as None (they stay
+    visible in details). An engine without the mode gets the address, as it is stored.
+    """
+    target = {"connectBy": None, "address": address, "ipAddress": _ip_of(address), "deviceName": None}
+    if not mode:
+        return target
+    lowered = mode.lower()
+    ip_address = settings.get("scanned_ip_address_and_port")
+    if lowered.startswith("ipaddress") and ip_address:
+        if u":" not in ip_address:  # the default port is not stored
+            ip_address = u"%s:%d" % (ip_address, DEFAULT_PORT)
+        return {"connectBy": "ipAddress", "address": None, "ipAddress": ip_address, "deviceName": None}
+    if lowered == "name" and settings.get("device_name"):
+        return {"connectBy": "deviceName", "address": None, "ipAddress": None,
+                "deviceName": settings["device_name"]}
+    if address:
+        target["connectBy"] = "address"
+    return target
 
 
 def _ip_of(address):
